@@ -12,9 +12,13 @@ import net.blay09.mods.balm.api.Balm;
 import net.blay09.mods.balm.api.event.EventPriority;
 import net.blay09.mods.balm.api.event.server.ServerStartingEvent;
 import net.blay09.mods.balm.api.event.server.ServerStoppedEvent;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.levelgen.structure.Structure;
 
 import javax.annotation.Nullable;
 import java.io.File;
@@ -35,6 +39,7 @@ public class ModConfig {
 
     private VillageEconomyJsonConfig economyConfig;
     private final Set<ResourceLocation> villageStructures = new HashSet<>();
+    private final Set<ResourceLocation> customMayorSpawnStructures = new HashSet<>();
 
     public static ModConfig getInstance() {
         if (INSTANCE == null) {
@@ -151,10 +156,23 @@ public class ModConfig {
         return villageStructures.contains(structureLoc);
     }
 
+    public Set<ResourceLocation> getCustomMayorSpawnStructures() {
+        return Collections.unmodifiableSet(customMayorSpawnStructures);
+    }
+
+    public boolean isCustomMayorSpawnStructure(ResourceLocation structureLoc) {
+        if (structureLoc == null) return false;
+        return customMayorSpawnStructures.contains(structureLoc);
+    }
+
+    public boolean isMayorSpawnStructure(ResourceLocation structureLoc) {
+        return isVillageStructure(structureLoc) || isCustomMayorSpawnStructure(structureLoc);
+    }
+
 
     //** Loading and hydration **//
 
-    private void onBeforeServerStarted()
+    private void onBeforeServerStarted(@Nullable MinecraftServer server)
     {
         VillageEconConfig activeConfig = getBalmConfig();
         String configPath = activeConfig.villageEconomyConfig;
@@ -187,6 +205,7 @@ public class ModConfig {
         validateModifierReferences();
         validateLuxuryPool();
         loadVillageStructures(activeConfig);
+        loadCustomMayorSpawnStructures(activeConfig, server);
 
         LoggerProject.logInfo("011002",
             "Village economy config loaded: " + economyConfig.getAllResources().size() + " resource(s), "
@@ -257,6 +276,31 @@ public class ModConfig {
         }
     }
 
+    private void loadCustomMayorSpawnStructures(VillageEconConfig activeConfig, @Nullable MinecraftServer server)
+    {
+        customMayorSpawnStructures.clear();
+        if (activeConfig.customMayorSpawnStructures == null) return;
+
+        Registry<Structure> registry = (server == null) ? null : server.registryAccess().registryOrThrow(Registries.STRUCTURE);
+        for (String structId : activeConfig.customMayorSpawnStructures) {
+            ResourceLocation loc = (structId == null) ? null : ResourceLocation.tryParse(structId.trim());
+            if (loc == null) {
+                LoggerProject.logWarning("011007",
+                    "Invalid custom mayor spawn structure id in config: '" + structId + "'");
+                continue;
+            }
+            if (registry != null && !registry.containsKey(loc)) {
+                LoggerProject.logWarning("011008",
+                    "Custom mayor spawn structure '" + loc + "' is not registered; is its mod installed? Skipping");
+                continue;
+            }
+            customMayorSpawnStructures.add(loc);
+        }
+
+        LoggerProject.logInfo("011009",
+            "Loaded " + customMayorSpawnStructures.size() + " custom mayor spawn structure(s)");
+    }
+
     private void onServerStopped() {
         INSTANCE = null;
     }
@@ -266,7 +310,7 @@ public class ModConfig {
     // -----------------------------------------------------------------------
 
     private static void onBeforeServerStarted(ServerStartingEvent event) {
-        getInstance().onBeforeServerStarted();
+        getInstance().onBeforeServerStarted(event.getServer());
     }
 
     private static void onServerStopped(ServerStoppedEvent event) {

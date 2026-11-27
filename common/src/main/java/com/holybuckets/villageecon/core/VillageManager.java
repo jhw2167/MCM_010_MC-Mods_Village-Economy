@@ -290,10 +290,10 @@ public class VillageManager {
     {
         StructureInfo info = event.getStructureInfo();
         if (info == null || info.getOrigin() == null) return;
-        if (!MOD_CONFIG.isVillageStructure(info.getStructureLocation())) return;
+        if (!MOD_CONFIG.isMayorSpawnStructure(info.getStructureLocation())) return;
 
         ChunkPos pos = new ChunkPos(info.getOrigin());
-        if (villages.containsKey(pos)) return;
+        if (villages.containsKey(pos) || mayors.containsKey(pos)) return;
 
         if (event.isFirstTimeLoaded())
         {

@@ -57,6 +57,10 @@ public class VillageEconConfig {
         "minecraft:village_taiga"
     );
 
+    @Comment("Names of structures from other mods which a Mayor will spawn at and will be considered a village. Use the full structure id, e.g. modid:structure_name")
+    @NestedType(String.class)
+    public List<String> customMayorSpawnStructures = List.of();
+
     public static class DefaultEconomyConfigs {
 
         @Comment("Default growthFactor: 2. Economic growth factor, scales the bonus reward granted to each village per cycle it meets its quota. At least 1, less than 10")
