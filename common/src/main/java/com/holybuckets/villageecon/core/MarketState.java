@@ -31,11 +31,6 @@ public class MarketState {
             EconomyMath.init(INSTANCE);
     }
 
-    public static float marketRate(String resourceId) {
-        EconomyResource r = INSTANCE.eConfig.getResource(resourceId);
-        return marketRate(r);
-    }
-
     public static float marketRate(EconomyResource resource) {
         return INSTANCE.bazaar.getMarketRate(resource.getItem());
     }

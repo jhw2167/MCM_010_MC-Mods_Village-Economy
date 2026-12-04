@@ -38,6 +38,7 @@ public class ModConfig {
     private static ModConfig INSTANCE;
 
     private VillageEconomyJsonConfig economyConfig;
+    private VillageSpecialistJsonConfig specialistConfig;
     private final Set<ResourceLocation> villageStructures = new HashSet<>();
     private final Set<ResourceLocation> customMayorSpawnStructures = new HashSet<>();
 
@@ -71,6 +72,10 @@ public class ModConfig {
     //** Economy config access **//
     public VillageEconomyJsonConfig getEconomyConfig() {
         return economyConfig;
+    }
+
+    public VillageSpecialistJsonConfig getSpecialistConfig() {
+        return specialistConfig;
     }
 
     public float getStartingReserveCurrency(int villageLevel) {
@@ -204,6 +209,7 @@ public class ModConfig {
         hydrateResources();
         validateModifierReferences();
         validateLuxuryPool();
+        loadSpecialistConfig(activeConfig);
         loadVillageStructures(activeConfig);
         loadCustomMayorSpawnStructures(activeConfig, server);
 
@@ -232,22 +238,49 @@ public class ModConfig {
     private void validateModifierReferences()
     {
         for (VillagePersonality p : economyConfig.getPersonalities()) {
-            warnUnknownKeys(p.getResourceDemandModifiers().keySet(), "personality '" + p.getId() + "' resourceDemandModifiers");
-            warnUnknownKeys(p.getResourceProductionModifiers().keySet(), "personality '" + p.getId() + "' resourceProductionModifiers");
+            pruneRemovedResources(p.getResourceDemandModifiers().keySet(), "personality '" + p.getId() + "' resourceDemandModifiers");
+            pruneRemovedResources(p.getResourceProductionModifiers().keySet(), "personality '" + p.getId() + "' resourceProductionModifiers");
         }
         for (CycleModifier c : economyConfig.getCycleModifiers()) {
-            warnUnknownKeys(c.getResourceDemandModifiers().keySet(), "cycle modifier '" + c.getId() + "' resourceDemandModifiers");
-            warnUnknownKeys(c.getResourceProductionModifiers().keySet(), "cycle modifier '" + c.getId() + "' resourceProductionModifiers");
+            pruneRemovedResources(c.getResourceDemandModifiers().keySet(), "cycle modifier '" + c.getId() + "' resourceDemandModifiers");
+            pruneRemovedResources(c.getResourceProductionModifiers().keySet(), "cycle modifier '" + c.getId() + "' resourceProductionModifiers");
         }
     }
 
-    private void warnUnknownKeys(Set<String> keys, String owner) {
-        for (String key : keys) {
-            if (!economyConfig.hasResource(key)) {
-                LoggerProject.logWarning("011004",
-                    owner + " references unknown resource '" + key + "'; the modifier will have no effect");
-            }
+    private void pruneRemovedResources(Set<EconomyResource> keys, String owner) {
+        keys.removeIf(resource -> {
+            if (economyConfig.hasResource(resource.getResourceId())) return false;
+            LoggerProject.logWarning("011004",
+                owner + " references removed resource '" + resource.getResourceId() + "'; the modifier was dropped");
+            return true;
+        });
+    }
+
+    private void loadSpecialistConfig(VillageEconConfig activeConfig)
+    {
+        File configFile        = new File(activeConfig.villageEconomySpecialistConfig);
+        File defaultConfigFile = new File(VillageSpecialistJsonConfig.DEF_CONFIG_FILE_PATH);
+
+        LoggerProject.logInfo("011010",
+            "Loading village specialist config from: " + configFile.getAbsolutePath());
+
+        String json = HBUtil.FileIO.loadJsonConfigs(
+            configFile,
+            defaultConfigFile,
+            VillageSpecialistJsonConfig.buildDefaultConfig(economyConfig)
+        );
+
+        try {
+            this.specialistConfig = new VillageSpecialistJsonConfig(economyConfig, json);
+        } catch (RuntimeException e) {
+            String msg = String.format("Failed to parse user village specialist config JSON: %s. Error:\n %s.\n\n Default configs will be applied",
+                configFile.getAbsolutePath(), e.getCause());
+            LoggerProject.logError("011011", msg);
+            this.specialistConfig = VillageSpecialistJsonConfig.buildDefaultConfig(economyConfig);
         }
+
+        LoggerProject.logInfo("011012",
+            "Village specialist config loaded: " + specialistConfig.getSpecialists().size() + " specialist(s)");
     }
 
     /** Ensure the luxury pool can satisfy the assigned luxury count **/

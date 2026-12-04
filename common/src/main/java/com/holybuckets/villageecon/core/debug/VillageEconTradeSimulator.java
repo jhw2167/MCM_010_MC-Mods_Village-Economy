@@ -175,7 +175,7 @@ public class VillageEconTradeSimulator {
 
         Bazaar bazaar = Bazaar.get(level);
         ResourceLedger ledger = mayor.getStaticLedger();
-        Map<String, Float> demand = mayor.getDemand();
+        Map<EconomyResource, Float> demand = mayor.getDemand();
 
         StringBuilder sb = new StringBuilder();
         sb.append("Village ").append(mayor.getVillageChunkId())
@@ -195,10 +195,10 @@ public class VillageEconTradeSimulator {
                 ? bazaar.getMarket(resource.getItem()).getRecentSalePrices().size() : 0;
 
             sb.append("\n  ").append(id)
-              .append(" stock=").append(ledger.get(id))
+              .append(" stock=").append(ledger.get(resource))
               .append(" quota=").append(2 * resource.productionAt(mayor.getVillageLevel() + 1))
               .append(" rate=").append(String.format("%.2f", rate))
-              .append(" demand=").append(String.format("%.2f", demand.getOrDefault(id, 0f)))
+              .append(" demand=").append(String.format("%.2f", demand.getOrDefault(resource, 0f)))
               .append(" samples=").append(sales);
         }
 

@@ -9,17 +9,23 @@ import com.holybuckets.villageecon.config.model.BiasModifier;
 import com.holybuckets.villageecon.config.model.CycleModifier;
 import com.holybuckets.villageecon.config.model.EconomyResource;
 import com.holybuckets.villageecon.config.model.EconomyResource.ResourceType;
+import com.holybuckets.villageecon.config.model.ResourceStage;
 import com.holybuckets.villageecon.config.model.VillagePersonality;
 import com.holybuckets.villageecon.core.EconomyMath;
 import com.holybuckets.villageecon.core.MarketState;
+import com.holybuckets.villageecon.config.VillageSpecialistJsonConfig;
 import com.holybuckets.villageecon.core.TradeEngine;
 import com.holybuckets.villageecon.core.VillageManager;
+import com.holybuckets.villageecon.core.VillageSpecialists;
 import com.holybuckets.villageecon.core.trade.Bazaar;
 import com.holybuckets.villageecon.core.trade.Post;
 import com.holybuckets.villageecon.entity.MayorEntity;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.minecraft.world.item.Item;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
@@ -62,7 +68,8 @@ public class Mayor {
     private final ResourceLedger staticLedger = new ResourceLedger();
     private final ResourceLedger theoLedger = new ResourceLedger();
     private CycleModifier currentCycleModifier;
-    private final Map<String, Float> demand = new LinkedHashMap<>();  //d_ij - marginal demand per resource this tick
+    private final Map<EconomyResource, Float> demand = new LinkedHashMap<>();
+    private final Set<Specialist> specialists = new HashSet<>();
     private final Set<EconomyResource> tradedResources = new HashSet<>();
     private final BiasModifier biasModifier = new BiasModifier();
     private transient int interactingPlayers = 0;
@@ -174,12 +181,12 @@ public class Mayor {
 
     public ResourceLedger getTheoLedger() { return theoLedger; }
 
-    public Map<String, Float> getDemand() { return demand; }
+    public Map<EconomyResource, Float> getDemand() { return demand; }
 
     public BiasModifier getBiasModifier() { return biasModifier; }
 
-    public int getAvailable(String resourceId) {
-        return staticLedger.get(resourceId);
+    public int getAvailable(EconomyResource resource) {
+        return staticLedger.get(resource);
     }
 
     //** Player interaction lock **//
@@ -191,14 +198,13 @@ public class Mayor {
     //detects when a player is interacting with a mayor
     public boolean isBusy() { return this.interactingPlayers > 0; }
 
-    public int getQuota(String resourceId) {
-        EconomyResource res = ModConfig.getInstance().getResource(resourceId);
-        return EconomyMath.quota(villageLevel, res);
+    public int getQuota(EconomyResource resource) {
+        return EconomyMath.quota(villageLevel, resource);
     }
 
-    public int getTradeDiff(String id) {
-        if (id == null) return 0;
-        return theoLedger.get(id) - staticLedger.get(id);
+    public int getTradeDiff(EconomyResource resource) {
+        if (resource == null) return 0;
+        return theoLedger.get(resource) - staticLedger.get(resource);
     }
 
     public float currencyDiff() {
@@ -260,35 +266,50 @@ public class Mayor {
 
     //** Modifiers **//
 
-    private static ResourceType resourceType(String resourceId) {
-        EconomyResource resource = ModConfig.getInstance().getResource(resourceId);
-        return (resource != null) ? resource.getType() : null;
+    public float favoribility(EconomyResource resource) {
+        ResourceStage stage = personalityModifier.getDemandStage(resource)
+            .add(biomeModifier.getDemandStage(resource))
+            .add(cycleModifier().getDemandStage(resource));
+        return Math.max(0f, Math.min(2f, stage.getModifier()));
     }
 
-    /** Max favoribility at 2.0 **/
-    public float favoribility(String resourceId) {
-        ResourceType type = resourceType(resourceId);
-        float b = personalityModifier.getDemandModifier(resourceId, type)
-            * biomeModifier.getDemandModifier(resourceId, type)
-            * cycleModifier().getDemandModifier(resourceId);
-        return Math.max(0f, Math.min(2f, b));
+    public ResourceStage production(EconomyResource resource) {
+        return personalityModifier.getProductionStage(resource)
+            .add(biomeModifier.getProductionStage(resource))
+            .add(cycleModifier().getProductionStage(resource))
+            .add(VillageSpecialists.calculateBonus(resource, specialists));
     }
 
-    public float productionModifier(String resourceId) {
-        ResourceType type = resourceType(resourceId);
-        float m = personalityModifier.getProductionModifier(resourceId, type)
-            * biomeModifier.getProductionModifier(resourceId, type)
-            * cycleModifier().getProductionModifier(resourceId);
-
-        return Math.max(0f, m);
+    public int productionPerCycle(EconomyResource resource) {
+        return Math.round(resource.productionAt(villageLevel) * production(resource).getModifier());
     }
 
     public float interestRate() {
         return personalityModifier.getInterestModifier();
     }
 
-    public float playerPrice(String resourceId) {
-        return MarketState.marketRate(resourceId) * personalityModifier.getMarkup();
+    public float playerPrice(EconomyResource resource) {
+        return MarketState.marketRate(resource) * personalityModifier.getMarkup();
+    }
+
+
+    public Set<Specialist> getSpecialists() {
+        return Collections.unmodifiableSet(specialists);
+    }
+
+    public void clearSpecialists() {
+        specialists.clear();
+    }
+
+    public boolean addSpecialist(Entity entity) {
+        if (entity == null) return false;
+        ModConfig config = ModConfig.getInstance();
+        VillageSpecialistJsonConfig specialistConfig = (config != null) ? config.getSpecialistConfig() : null;
+        if (specialistConfig == null) return false;
+
+        Specialist template = specialistConfig.getSpecialist(entity);
+        if (template == null) return false;
+        return specialists.add(template.forEntity(entity));
     }
 
 
@@ -326,10 +347,9 @@ public class Mayor {
         demand.clear();
         for (EconomyResource resource : getActiveResources())
         {
-            String id = resource.getResourceId();
-            int supply = theoLedger.get(id);
+            int supply = theoLedger.get(resource);
             float q = EconomyMath.quotaFraction(villageLevel, supply, resource);
-            float b = favoribility(id);
+            float b = favoribility(resource);
 
             //this village's current demand for one more unit of resource j
             int overSupply = Math.max(0, supply - EconomyMath.quota(villageLevel, resource));
@@ -343,7 +363,7 @@ public class Mayor {
             //apply bias modifier
             float bias = biasModifier.getBias(resource);
             tradeDemand *= (bias>0f) ? bias : -bias;
-            demand.put(id, tradeDemand);
+            demand.put(resource, tradeDemand);
         }
     }
 
@@ -358,14 +378,13 @@ public class Mayor {
 
         for (EconomyResource resource : getActiveResources())
         {
-            String id = resource.getResourceId();
             Item item = resource.getItem();
             if (item == null) continue;
 
-            float d = demand.getOrDefault(id, 0f);
+            float d = demand.getOrDefault(resource, 0f);
             if (Math.abs(d) < NEGLIGIBLE_DEMAND) continue;
 
-            float D = MarketState.marketRate(id);
+            float D = MarketState.marketRate(resource);
             float m = Math.abs(d);
             float dReserve = calcDemandReserve(m, tryAgreeableness());
 
@@ -379,7 +398,7 @@ public class Mayor {
             }
             else
             {
-                if (theoLedger.get(id) < quantity) continue;
+                if (theoLedger.get(resource) < quantity) continue;
                 float reserveSell = Math.max(0f, D - m + dReserve);
                 Post post = new Post(this, d, quantity, reserveSell, theoLedger);
                 Bazaar.sellOffer(level, item, post);
@@ -405,11 +424,10 @@ public class Mayor {
     public void dailyProcess()
     {
         for (EconomyResource resource : getActiveResources()) {
-            String id = resource.getResourceId();
-            int produced = Math.round(resource.productionAt(villageLevel) * productionModifier(id));
+            int produced = productionPerCycle(resource);
             int proRated = Math.round(produced / (float) ModConfig.getDefaults().cycleLengthDays);
-            theoLedger.add(id, proRated);
-            staticLedger.add(id, proRated);
+            theoLedger.add(resource, proRated);
+            staticLedger.add(resource, proRated);
         }
 
         int cycleLength = Math.max(1, ModConfig.getDefaults().cycleLengthDays);
@@ -439,12 +457,11 @@ public class Mayor {
     {
         //0. Consume this level's share of production before reconciling
         for (EconomyResource resource : getActiveResources()) {
-            String id = resource.getResourceId();
             int consumed = Math.round(resource.consumptionAt(villageLevel));
             if (consumed <= 0) continue;
 
-            staticLedger.remove(id, consumed);
-            theoLedger.remove(id, consumed);
+            staticLedger.remove(resource, consumed);
+            theoLedger.remove(resource, consumed);
         }
 
         //1. Reconcile ledgers and schedule trades
@@ -463,8 +480,7 @@ public class Mayor {
         int quotasFailed=0; //counts any resources at 0 or lower
         for (EconomyResource resource : getActiveResources())
         {
-            String id = resource.getResourceId();
-            float q = EconomyMath.quotaFraction(villageLevel, staticLedger.get(id), resource);
+            float q = EconomyMath.quotaFraction(villageLevel, staticLedger.get(resource), resource);
             if (q < 1f) { metQ = false; quotasFailed++; }
             if(q<=0f) quotasFailed++;
         }
@@ -498,9 +514,8 @@ public class Mayor {
         if (metQ && villageLevel < VillageEconConfig.MAX_VILLAGE_LEVEL)
         {
             for (EconomyResource resource : getActiveResources()){
-                String id = resource.getResourceId();
-                float q = EconomyMath.quotaFraction(villageLevel, staticLedger.get(id), resource);
-                staticLedger.remove(id, (int) q);
+                float q = EconomyMath.quotaFraction(villageLevel, staticLedger.get(resource), resource);
+                staticLedger.remove(resource, (int) q);
             }
 
 
@@ -536,8 +551,8 @@ public class Mayor {
         for (EconomyResource resource : getActiveResources()) {
             int produced = resource.productionAt(villageLevel);
             if(produced <=0) continue;
-            theoLedger.add(resource.getResourceId(), produced);
-            staticLedger.add(resource.getResourceId(), produced);
+            theoLedger.add(resource, produced);
+            staticLedger.add(resource, produced);
             tradedResources.add(resource);
         }
         //snapshot growthpool on startup
@@ -583,6 +598,11 @@ public class Mayor {
         tag.put("staticLedger", staticLedger.serializeNBT());
         tag.put("theoLedger", theoLedger.serializeNBT());
         tag.putString("currentCycleModifier", cycleModifier().getId());
+
+        ListTag specialistTags = new ListTag();
+        for (Specialist specialist : specialists)
+            specialistTags.add(specialist.serializeNBT());
+        tag.put("specialists", specialistTags);
         return tag;
     }
 
@@ -611,6 +631,13 @@ public class Mayor {
             VillageEconomyJsonConfig cfg = config();
             CycleModifier modifier = (cfg != null) ? cfg.getCycleModifier(tag.getString("currentCycleModifier")) : null;
             if (modifier != null) this.currentCycleModifier = modifier;
+        }
+
+        specialists.clear();
+        ListTag specialistTags = tag.getList("specialists", Tag.TAG_COMPOUND);
+        for (int i = 0; i < specialistTags.size(); i++) {
+            Specialist specialist = Specialist.deserializeNBT(specialistTags.getCompound(i));
+            if (specialist != null) specialists.add(specialist);
         }
     }
 
@@ -661,15 +688,15 @@ public class Mayor {
     }
 
     public int forecastResourceWorth(EconomyResource r) {
-        int current = theoLedger.get(r.getResourceId());
-        float price = MarketState.marketRate(r.getResourceId());
+        int current = theoLedger.get(r);
+        float price = MarketState.marketRate(r);
         float total = current * price;
         int cycles = adjustedProduction.length;
 
         for (int i = 0; i < cycles; i++) {
-            int produced = Math.round(r.productionAt(villageLevel) * productionModifier(r.getResourceId()));
+            int produced = productionPerCycle(r);
             int consumed = Math.round(r.consumptionAt(villageLevel));
-            int traded = adjustedProduction[i].getInt(r.getResourceId());
+            int traded = adjustedProduction[i].getInt(r);
             current += produced - consumed + traded;
         }
         total += current * price;
@@ -678,13 +705,13 @@ public class Mayor {
 
 
     public int forecastResourceBonus(EconomyResource r) {
-        int current = theoLedger.get(r.getResourceId());
+        int current = theoLedger.get(r);
         int cycles = adjustedProduction.length;
 
         for (int i = 0; i < cycles; i++) {
-            int produced = Math.round(r.productionAt(villageLevel) * productionModifier(r.getResourceId()));
+            int produced = productionPerCycle(r);
             int consumed = Math.round(r.consumptionAt(villageLevel));
-            int traded = adjustedProduction[i].getInt(r.getResourceId());
+            int traded = adjustedProduction[i].getInt(r);
             current += produced - consumed + traded;
         }
 

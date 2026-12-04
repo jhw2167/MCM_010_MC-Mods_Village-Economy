@@ -1,5 +1,6 @@
 package com.holybuckets.villageecon.core.model;
 
+import com.holybuckets.villageecon.config.model.EconomyResource;
 import com.holybuckets.villageecon.core.trade.Sale;
 import net.minecraft.nbt.CompoundTag;
 
@@ -45,6 +46,22 @@ public class ResourceLedger {
     public boolean remove(String resourceId, int count) {
         set(resourceId, get(resourceId) - count);
         return true;
+    }
+
+    public int get(EconomyResource resource) {
+        return get(resource.getResourceId());
+    }
+
+    public void set(EconomyResource resource, int count) {
+        set(resource.getResourceId(), count);
+    }
+
+    public void add(EconomyResource resource, int count) {
+        add(resource.getResourceId(), count);
+    }
+
+    public boolean remove(EconomyResource resource, int count) {
+        return remove(resource.getResourceId(), count);
     }
 
     public Map<String, Integer> getResources() {

@@ -1,8 +1,6 @@
 package com.holybuckets.villageecon;
 
 import com.holybuckets.foundation.event.BalmEventRegister;
-import com.holybuckets.villageecon.block.ModBlocks;
-import com.holybuckets.villageecon.block.be.ModBlockEntities;
 import com.holybuckets.villageecon.item.ModItems;
 import com.holybuckets.villageecon.menu.ModMenus;
 import com.holybuckets.villageecon.platform.Services;
@@ -34,8 +32,6 @@ public class CommonClass {
         VillageEconomyMain.INSTANCE = new VillageEconomyMain();
         BalmEventRegister.registerEvents();
         BalmEventRegister.registerCommands();
-        ModBlocks.initialize(Balm.getBlocks());
-        ModBlockEntities.initialize(Balm.getBlockEntities());
         ModItems.initialize(Balm.getItems());
         ModMenus.initialize(Balm.getMenus());
         com.holybuckets.villageecon.entity.ModEntities.initialize(Balm.getEntities());

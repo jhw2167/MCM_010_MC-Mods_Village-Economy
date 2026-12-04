@@ -99,7 +99,7 @@ public class MayorSimulator {
 
     /** resource cost reserves the integer value for a cost of purchasing the resource at the current market rate. returns a negative **/
     private static int resourceCost(EconomyResource resource, int quantity) {
-        float rate = MarketState.marketRate(resource.getResourceId());
+        float rate = MarketState.marketRate(resource);
         return Math.round(-quantity * rate);
     }
 
@@ -112,7 +112,7 @@ public class MayorSimulator {
             EconomyResource resource = resources.get(r);
             double slope = beta[1 + 2 * r];
 
-            float rate = Math.max(0.01f, MarketState.marketRate(resource.getResourceId()));
+            float rate = Math.max(0.01f, MarketState.marketRate(resource));
             double profitRatio = slope / rate;
 
             float favor = (float) Math.exp(BIAS_STRENGTH * profitRatio);

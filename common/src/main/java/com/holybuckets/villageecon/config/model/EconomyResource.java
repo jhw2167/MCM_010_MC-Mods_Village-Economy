@@ -27,8 +27,7 @@ public class EconomyResource {
     private final ResourceType type;
     private final String itemIdRaw;
     private String useTagsRaw;
-    private int startProduction;            //base production Rho at startProductionAtLevel
-    private int startProductionAtLevel;     //village level at which this resource first produces
+    private int startProduction;
     private float productionMultiplier;
     private float consumptionFraction;
     private int weight;
@@ -49,17 +48,15 @@ public class EconomyResource {
         this.type = (type == null) ? ResourceType.STAPLE : type;
         this.itemIdRaw = (itemIdRaw == null) ? "" : itemIdRaw.trim();
         this.startProduction = VillageEconConfig.DEF_START_PRODUCTION;
-        this.startProductionAtLevel = VillageEconConfig.DEF_START_PRODUCTION_AT_LEVEL;
         this.productionMultiplier = VillageEconConfig.DEF_PRODUCTION_MULTIPLIER;
         this.consumptionFraction = VillageEconConfig.DEF_CONSUMPTION_FRACTION;
         this.weight = VillageEconConfig.DEF_WEIGHT;
     }
 
     public EconomyResource(ResourceType type, String itemIdRaw, int startProduction,
-        int startProductionAtLevel, float productionMultiplier, float consumptionFraction) {
+        float productionMultiplier, float consumptionFraction) {
         this(type, itemIdRaw);
         setStartProduction(startProduction);
-        setStartProductionAtLevel(startProductionAtLevel);
         setProductionMultiplier(productionMultiplier);
         setConsumptionFraction(consumptionFraction);
     }
@@ -88,28 +85,36 @@ public class EconomyResource {
 
     public int getStartProduction() { return startProduction; }
 
-    public int getStartProductionAtLevel() { return startProductionAtLevel; }
-
     public float getProductionMultiplier() { return productionMultiplier; }
 
     public float getConsumptionFraction() { return consumptionFraction; }
 
     public int getStartLevel() {
-        return startProductionAtLevel;
+        return startLevel(type);
+    }
+
+    public static int startLevel(ResourceType type) {
+        if (type == null) return VillageEconConfig.STAPLE_RESOURCE_START_LEVEL;
+        return switch (type) {
+            case BASIC -> ModConfig.getDefaults().basicResourceStartLevel;
+            case LUXURY -> ModConfig.getDefaults().luxuryResourceStartLevel;
+            default -> VillageEconConfig.STAPLE_RESOURCE_START_LEVEL;
+        };
     }
 
     public boolean producesAt(int level) {
-        return level >= startProductionAtLevel;
+        return level >= getStartLevel();
     }
 
     /** takes village level, NOT village index, so add 1 in argument */
     public int productionAt(int level) {
+        int startLevel = getStartLevel();
         if(type==ResourceType.STAPLE) {
-            if (level <= startProductionAtLevel)
+            if (level <= startLevel)
                 return startProduction;
         }
-        if (!producesAt(level)) return 0;
-        int steps = level - startProductionAtLevel;
+        if (level < startLevel) return 0;
+        int steps = level - startLevel;
         return Math.round(startProduction * (float) Math.pow(productionMultiplier, steps));
     }
 
@@ -134,16 +139,6 @@ public class EconomyResource {
             return;
         }
         this.startProduction = startProduction;
-    }
-
-    public void setStartProductionAtLevel(Integer startProductionAtLevel) {
-        if (startProductionAtLevel == null || startProductionAtLevel < 0) {
-            LoggerProject.logWarning(CLASS_ID + "014", "Invalid startProductionAtLevel for resource: " + itemIdRaw
-                + ". Using default value of " + VillageEconConfig.DEF_START_PRODUCTION_AT_LEVEL);
-            this.startProductionAtLevel = VillageEconConfig.DEF_START_PRODUCTION_AT_LEVEL;
-            return;
-        }
-        this.startProductionAtLevel = startProductionAtLevel;
     }
 
     public void setProductionMultiplier(Float productionMultiplier) {
@@ -211,6 +206,22 @@ public class EconomyResource {
         return biomeWhiteList.isEmpty() || biomeWhiteList.contains(biome);
     }
 
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) return true;
+        return (obj instanceof EconomyResource other) && itemIdRaw.equals(other.itemIdRaw);
+    }
+
+    @Override
+    public int hashCode() {
+        return itemIdRaw.hashCode();
+    }
+
+    @Override
+    public String toString() {
+        return itemIdRaw;
+    }
+
     //** STATICS **//
 
     public static EconomyResource getById(String resourceId) {
@@ -230,7 +241,6 @@ public class EconomyResource {
             obj.addProperty("useTags", useTagsRaw);
 
         obj.addProperty("startProduction", startProduction);
-        obj.addProperty("startProductionAtLevel", startProductionAtLevel);
         obj.addProperty("productionMultiplier", productionMultiplier);
         obj.addProperty("consumptionFraction", consumptionFraction);
 
@@ -272,14 +282,6 @@ public class EconomyResource {
                 resource.setStartProduction(obj.get("startProduction").getAsInt());
         } catch (Exception e) {
             LoggerProject.logError(CLASS_ID + "004", "Error parsing startProduction for resource: " + itemId
-                + ". Using default value. " + e.getMessage());
-        }
-
-        try {
-            if (obj.has("startProductionAtLevel"))
-                resource.setStartProductionAtLevel(obj.get("startProductionAtLevel").getAsInt());
-        } catch (Exception e) {
-            LoggerProject.logError(CLASS_ID + "015", "Error parsing startProductionAtLevel for resource: " + itemId
                 + ". Using default value. " + e.getMessage());
         }
 

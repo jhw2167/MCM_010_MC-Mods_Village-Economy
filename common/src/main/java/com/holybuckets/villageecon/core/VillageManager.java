@@ -386,6 +386,7 @@ public class VillageManager {
     public void dailyProcess()
     {
         for (Mayor mayor : mayors.values()) {
+            VillageSpecialists.sweep(mayor);
             mayor.dailyProcess();
         }
 

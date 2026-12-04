@@ -7,6 +7,7 @@ import com.holybuckets.villageecon.LoggerProject;
 import com.holybuckets.villageecon.config.model.CycleModifier;
 import com.holybuckets.villageecon.config.model.EconomyResource;
 import com.holybuckets.villageecon.config.model.EconomyResource.ResourceType;
+import com.holybuckets.villageecon.config.model.ResourceStage;
 import com.holybuckets.villageecon.config.model.VillagePersonality;
 
 import javax.annotation.Nullable;
@@ -183,7 +184,7 @@ public class VillageEconomyJsonConfig implements IStringSerializable {
         {
             if (!element.isJsonObject()) continue;
             try {
-                VillagePersonality personality = VillagePersonality.deserialize(element.getAsJsonObject());
+                VillagePersonality personality = VillagePersonality.deserialize(element.getAsJsonObject(), this::getResource);
                 if (personality.getId() != null && !personality.getId().isEmpty())
                     personalityModifiers.put(personality.getId(), personality);
             } catch (Exception e) {
@@ -202,7 +203,7 @@ public class VillageEconomyJsonConfig implements IStringSerializable {
             {
                 if (!element.isJsonObject()) continue;
                 try {
-                    CycleModifier modifier = CycleModifier.deserialize(element.getAsJsonObject());
+                    CycleModifier modifier = CycleModifier.deserialize(element.getAsJsonObject(), this::getResource);
                     if (modifier.getId() != null && !modifier.getId().isEmpty())
                         cycleModifiers.put(modifier.getId(), modifier);
                 } catch (Exception e) {
@@ -228,29 +229,29 @@ public class VillageEconomyJsonConfig implements IStringSerializable {
 
         //Staples - bought and sold by villages at all levels
         EconomyResource OAK_LOG = new EconomyResource(ResourceType.STAPLE, "oak_log",
-            16, 1, 1.4f, 0.5f);
+            16, 1.4f, 0.5f);
         OAK_LOG.setUseTagsRaw("#minecraft:logs");
 
         EconomyResource BREAD = new EconomyResource(ResourceType.STAPLE, "bread",
-            16, 1, 1.35f, 0.6f);
+            16, 1.35f, 0.6f);
 
         config.staples.put(OAK_LOG.getResourceId(), OAK_LOG);
         config.staples.put(BREAD.getResourceId(), BREAD);
 
         //Basics - only produced by the village at basicResourceStartLevel and up
         EconomyResource IRON = new EconomyResource(ResourceType.BASIC, "iron_ingot",
-            8, 5, 1.2f, 0.5f);
+            8, 1.2f, 0.5f);
         config.basics.put(IRON.getResourceId(), IRON);
 
         //Luxuries - only produced at luxuryResourceStartLevel and up, assigned per village by weight
         EconomyResource GOLD = new EconomyResource(ResourceType.LUXURY, "gold_ingot",
-            8, 8, 1.1f, 0.5f);
+            8, 1.1f, 0.5f);
         GOLD.setWeight(20);
         GOLD.getBiomeWhiteList().add(HBUtil.LevelUtil.toBiomeResourceLocation("desert"));
         GOLD.getBiomeWhiteList().add(HBUtil.LevelUtil.toBiomeResourceLocation("badlands"));
 
         EconomyResource CAKE = new EconomyResource(ResourceType.LUXURY, "cake",
-            4, 8, 1.15f, 0.5f);
+            4, 1.15f, 0.5f);
         CAKE.setWeight(10);
         CAKE.getBiomeBlackList().add(HBUtil.LevelUtil.toBiomeResourceLocation("desert"));
         CAKE.getBiomeBlackList().add(HBUtil.LevelUtil.toBiomeResourceLocation("badlands"));
@@ -283,156 +284,171 @@ public class VillageEconomyJsonConfig implements IStringSerializable {
 
     private static void addBiomePersonalities(VillageEconomyJsonConfig config)
     {
-        VillagePersonality DESERT = personality(config, "desert", 1.15f, 1.05f, 0.45f);
-        DESERT.putTypeProductionStage(ResourceType.STAPLE, -1);
-        DESERT.putTypeDemandStage(ResourceType.STAPLE, 1);
-        DESERT.putProductionModifier("bread", 0.6f);
-        DESERT.putProductionModifier("oak_log", 0.4f);
-        DESERT.putDemandModifier("oak_log", 1.4f);
+        EconomyResource OAK_LOG = config.getResource("oak_log");
+        EconomyResource BREAD = config.getResource("bread");
+        EconomyResource IRON = config.getResource("iron_ingot");
+        EconomyResource GOLD = config.getResource("gold_ingot");
+        EconomyResource CAKE = config.getResource("cake");
+
+        VillagePersonality DESERT = personality("desert", 1.15f, 1.05f, 0.45f);
+        production(DESERT, -3, OAK_LOG, BREAD);
+        demand(DESERT, 2, OAK_LOG);
+        demand(DESERT, 1, BREAD);
         biomes(DESERT, "desert", "badlands", "wooded_badlands", "eroded_badlands");
 
-        VillagePersonality FOREST = personality(config, "forest", 0.95f, 1f, 0.55f);
-        FOREST.putTypeProductionStage(ResourceType.STAPLE, 1);
-        FOREST.putProductionModifier("oak_log", 1.2f);
-        FOREST.putDemandModifier("oak_log", 0.6f);
-        FOREST.putDemandModifier("iron_ingot", 1.2f);
+        VillagePersonality FOREST = personality("forest", 0.95f, 1f, 0.55f);
+        production(FOREST, 2, OAK_LOG);
+        production(FOREST, 1, BREAD);
+        demand(FOREST, -2, OAK_LOG);
+        demand(FOREST, 1, IRON);
         biomes(FOREST, "forest", "birch_forest", "old_growth_birch_forest", "dark_forest",
             "flower_forest", "taiga", "old_growth_pine_taiga", "old_growth_spruce_taiga", "jungle");
 
-        VillagePersonality WET = personality(config, "wet", 0.9f, 0.95f, 0.6f);
-        WET.putTypeProductionStage(ResourceType.BASIC, -1);
-        WET.putTypeDemandStage(ResourceType.BASIC, 1);
-        WET.putProductionModifier("bread", 1.2f);
-        WET.putProductionModifier("oak_log", 1.2f);
+        VillagePersonality WET = personality("wet", 0.9f, 0.95f, 0.6f);
+        production(WET, 1, OAK_LOG, BREAD);
+        production(WET, -1, IRON);
+        demand(WET, 1, IRON);
         biomes(WET, "swamp", "mangrove_swamp", "river", "frozen_river", "lush_caves");
 
-        VillagePersonality COASTAL = personality(config, "coastal", 1.1f, 1.05f, 0.7f);
-        COASTAL.putTypeProductionStage(ResourceType.LUXURY, 1);
-        COASTAL.putTypeDemandStage(ResourceType.LUXURY, 1);
-        COASTAL.putProductionModifier("bread", 1.1f);
-        COASTAL.putDemandModifier("gold_ingot", 1.3f);
+        VillagePersonality COASTAL = personality("coastal", 1.1f, 1.05f, 0.7f);
+        production(COASTAL, 1, BREAD, GOLD, CAKE);
+        demand(COASTAL, 2, GOLD);
+        demand(COASTAL, 1, CAKE);
         biomes(COASTAL, "beach", "snowy_beach", "stony_shore");
 
-        VillagePersonality BARREN = personality(config, "barren", 1.2f, 1f, 0.4f);
-        BARREN.putTypeProductionStage(ResourceType.STAPLE, -1);
-        BARREN.putTypeProductionStage(ResourceType.BASIC, 1);
-        BARREN.putTypeDemandStage(ResourceType.STAPLE, 1);
-        BARREN.putProductionModifier("iron_ingot", 1.2f);
-        BARREN.putProductionModifier("bread", 0.6f);
-        BARREN.putDemandModifier("bread", 1.4f);
+        VillagePersonality BARREN = personality("barren", 1.2f, 1f, 0.4f);
+        production(BARREN, -1, OAK_LOG);
+        production(BARREN, -3, BREAD);
+        production(BARREN, 2, IRON);
+        demand(BARREN, 1, OAK_LOG);
+        demand(BARREN, 2, BREAD);
         biomes(BARREN, "stony_peaks", "jagged_peaks", "frozen_peaks", "snowy_slopes",
             "windswept_gravelly_hills", "ice_spikes");
 
-        VillagePersonality CLIFFSIDE = personality(config, "cliffside", 1.3f, 1.1f, 0.3f);
-        CLIFFSIDE.putTypeProductionStage(ResourceType.BASIC, 1);
-        CLIFFSIDE.putTypeDemandStage(ResourceType.STAPLE, 1);
+        VillagePersonality CLIFFSIDE = personality("cliffside", 1.3f, 1.1f, 0.3f);
+        production(CLIFFSIDE, 1, IRON);
+        demand(CLIFFSIDE, 1, OAK_LOG, BREAD);
         biomes(CLIFFSIDE, "windswept_hills", "windswept_forest", "grove", "meadow");
 
-        VillagePersonality ARABLE = personality(config, "arable", 0.9f, 1f, 0.65f);
-        ARABLE.putTypeProductionStage(ResourceType.STAPLE, 1);
-        ARABLE.putTypeDemandStage(ResourceType.LUXURY, 1);
-        ARABLE.putProductionModifier("bread", 1.2f);
-        ARABLE.putDemandModifier("bread", 0.5f);
-        ARABLE.putDemandModifier("gold_ingot", 1.2f);
+        VillagePersonality ARABLE = personality("arable", 0.9f, 1f, 0.65f);
+        production(ARABLE, 1, OAK_LOG);
+        production(ARABLE, 2, BREAD);
+        demand(ARABLE, -2, BREAD);
+        demand(ARABLE, 2, GOLD);
+        demand(ARABLE, 1, CAKE);
         biomes(ARABLE, "plains", "sunflower_plains", "savanna", "savanna_plateau", "cherry_grove");
 
-        VillagePersonality MAGICAL = personality(config, "magical", 1.25f, 1.1f, 0.5f);
-        MAGICAL.putTypeProductionStage(ResourceType.LUXURY, 2);
-        MAGICAL.putTypeProductionStage(ResourceType.STAPLE, -1);
-        MAGICAL.putTypeDemandStage(ResourceType.BASIC, 1);
-        MAGICAL.putProductionModifier("cake", 1.2f);
-        MAGICAL.putDemandModifier("iron_ingot", 1.3f);
+        VillagePersonality MAGICAL = personality("magical", 1.25f, 1.1f, 0.5f);
+        production(MAGICAL, -1, OAK_LOG, BREAD);
+        production(MAGICAL, 2, GOLD);
+        production(MAGICAL, 3, CAKE);
+        demand(MAGICAL, 2, IRON);
         biomes(MAGICAL, "mushroom_fields", "deep_dark", "dripstone_caves");
+
+        register(config, DESERT, FOREST, WET, COASTAL, BARREN, CLIFFSIDE, ARABLE, MAGICAL);
     }
 
     private static void addTempermentPersonalities(VillageEconomyJsonConfig config)
     {
-        VillagePersonality GREEDY = personality(config, "greedy", 2f, 1.2f, 0.15f);
-        GREEDY.putTypeDemandStage(ResourceType.LUXURY, 1);
-        GREEDY.putDemandModifier("gold_ingot", 1.4f);
+        EconomyResource OAK_LOG = config.getResource("oak_log");
+        EconomyResource BREAD = config.getResource("bread");
+        EconomyResource IRON = config.getResource("iron_ingot");
+        EconomyResource GOLD = config.getResource("gold_ingot");
+        EconomyResource CAKE = config.getResource("cake");
 
-        VillagePersonality GENEROUS = personality(config, "generous", 0.7f, 0.9f, 0.9f);
-        GENEROUS.putTypeDemandStage(ResourceType.LUXURY, -1);
-        GENEROUS.putTypeProductionStage(ResourceType.STAPLE, 1);
+        VillagePersonality GREEDY = personality("greedy", 2f, 1.2f, 0.15f);
+        demand(GREEDY, 2, GOLD);
+        demand(GREEDY, 1, CAKE);
 
-        VillagePersonality INDUSTRIOUS = personality(config, "industrious", 1f, 1.1f, 0.6f);
-        INDUSTRIOUS.putTypeProductionStage(ResourceType.STAPLE, 1);
-        INDUSTRIOUS.putTypeProductionStage(ResourceType.BASIC, 1);
+        VillagePersonality GENEROUS = personality("generous", 0.7f, 0.9f, 0.9f);
+        production(GENEROUS, 1, OAK_LOG, BREAD);
+        demand(GENEROUS, -1, GOLD, CAKE);
 
-        VillagePersonality LAZY = personality(config, "lazy", 1.05f, 0.9f, 0.75f);
-        LAZY.putTypeProductionStage(ResourceType.STAPLE, -1);
-        LAZY.putTypeProductionStage(ResourceType.BASIC, -1);
-        LAZY.putTypeDemandStage(ResourceType.STAPLE, 1);
+        VillagePersonality INDUSTRIOUS = personality("industrious", 1f, 1.1f, 0.6f);
+        production(INDUSTRIOUS, 1, OAK_LOG, BREAD, IRON);
 
-        VillagePersonality COMPETITIVE = personality(config, "competitive", 1.3f, 1.2f, 0.25f);
-        COMPETITIVE.putTypeProductionStage(ResourceType.BASIC, 1);
-        COMPETITIVE.putTypeDemandStage(ResourceType.BASIC, 1);
-        COMPETITIVE.putTypeDemandStage(ResourceType.LUXURY, 1);
+        VillagePersonality LAZY = personality("lazy", 1.05f, 0.9f, 0.75f);
+        production(LAZY, -1, OAK_LOG, BREAD, IRON);
+        demand(LAZY, 1, OAK_LOG, BREAD);
 
-        VillagePersonality WISE = personality(config, "wise", 1.1f, 1.15f, 0.55f);
-        WISE.putTypeProductionStage(ResourceType.LUXURY, 1);
-        WISE.putTypeDemandStage(ResourceType.STAPLE, -1);
+        VillagePersonality COMPETITIVE = personality("competitive", 1.3f, 1.2f, 0.25f);
+        production(COMPETITIVE, 1, IRON);
+        demand(COMPETITIVE, 1, IRON, GOLD, CAKE);
 
-        VillagePersonality FOOLISH = personality(config, "foolish", 0.85f, 0.9f, 0.95f);
-        FOOLISH.putTypeProductionStage(ResourceType.BASIC, -1);
-        FOOLISH.putTypeDemandStage(ResourceType.LUXURY, 2);
+        VillagePersonality WISE = personality("wise", 1.1f, 1.15f, 0.55f);
+        production(WISE, 1, GOLD, CAKE);
+        demand(WISE, -1, OAK_LOG, BREAD);
 
-        VillagePersonality FRIENDLY = personality(config, "friendly", 0.8f, 1f, 0.95f);
-        FRIENDLY.putTypeProductionStage(ResourceType.STAPLE, 1);
+        VillagePersonality FOOLISH = personality("foolish", 0.85f, 0.9f, 0.95f);
+        production(FOOLISH, -1, IRON);
+        demand(FOOLISH, 2, GOLD, CAKE);
 
-        VillagePersonality STRONG = personality(config, "strong", 1.05f, 1f, 0.5f);
-        STRONG.putTypeProductionStage(ResourceType.BASIC, 1);
-        STRONG.putProductionModifier("oak_log", 1.2f);
+        VillagePersonality FRIENDLY = personality("friendly", 0.8f, 1f, 0.95f);
+        production(FRIENDLY, 1, OAK_LOG, BREAD);
 
-        VillagePersonality WEAK = personality(config, "weak", 0.95f, 0.95f, 0.8f);
-        WEAK.putTypeProductionStage(ResourceType.BASIC, -1);
-        WEAK.putTypeDemandStage(ResourceType.BASIC, 1);
-        WEAK.putDemandModifier("iron_ingot", 1.4f);
+        VillagePersonality STRONG = personality("strong", 1.05f, 1f, 0.5f);
+        production(STRONG, 1, OAK_LOG, IRON);
 
-        VillagePersonality ARTISTIC = personality(config, "artistic", 1.2f, 1f, 0.6f);
-        ARTISTIC.putTypeProductionStage(ResourceType.LUXURY, 2);
-        ARTISTIC.putTypeProductionStage(ResourceType.STAPLE, -1);
-        ARTISTIC.putTypeDemandStage(ResourceType.LUXURY, 1);
-        ARTISTIC.putProductionModifier("cake", 1.2f);
+        VillagePersonality WEAK = personality("weak", 0.95f, 0.95f, 0.8f);
+        production(WEAK, -1, IRON);
+        demand(WEAK, 2, IRON);
 
-        VillagePersonality MUSICAL = personality(config, "musical", 1.15f, 1f, 0.85f);
-        MUSICAL.putTypeProductionStage(ResourceType.LUXURY, 1);
-        MUSICAL.putTypeDemandStage(ResourceType.LUXURY, 1);
+        VillagePersonality ARTISTIC = personality("artistic", 1.2f, 1f, 0.6f);
+        production(ARTISTIC, -1, OAK_LOG, BREAD);
+        production(ARTISTIC, 2, GOLD);
+        production(ARTISTIC, 3, CAKE);
+        demand(ARTISTIC, 1, GOLD, CAKE);
 
-        VillagePersonality WORKMANLIKE = personality(config, "workmanlike", 1f, 1.05f, 0.7f);
-        WORKMANLIKE.putTypeProductionStage(ResourceType.STAPLE, 1);
-        WORKMANLIKE.putTypeProductionStage(ResourceType.BASIC, 1);
-        WORKMANLIKE.putTypeProductionStage(ResourceType.LUXURY, -1);
-        WORKMANLIKE.putTypeDemandStage(ResourceType.LUXURY, -1);
+        VillagePersonality MUSICAL = personality("musical", 1.15f, 1f, 0.85f);
+        production(MUSICAL, 1, GOLD, CAKE);
+        demand(MUSICAL, 1, GOLD, CAKE);
 
-        VillagePersonality NOBLE = personality(config, "noble", 1.45f, 1.1f, 0.35f);
-        NOBLE.putTypeProductionStage(ResourceType.LUXURY, 1);
-        NOBLE.putTypeDemandStage(ResourceType.LUXURY, 1);
-        NOBLE.putProductionModifier("gold_ingot", 1.2f);
-        NOBLE.putDemandModifier("gold_ingot", 1.35f);
+        VillagePersonality WORKMANLIKE = personality("workmanlike", 1f, 1.05f, 0.7f);
+        production(WORKMANLIKE, 1, OAK_LOG, BREAD, IRON);
+        production(WORKMANLIKE, -1, GOLD, CAKE);
+        demand(WORKMANLIKE, -1, GOLD, CAKE);
+
+        VillagePersonality NOBLE = personality("noble", 1.45f, 1.1f, 0.35f);
+        production(NOBLE, 2, GOLD);
+        production(NOBLE, 1, CAKE);
+        demand(NOBLE, 2, GOLD);
+        demand(NOBLE, 1, CAKE);
+
+        register(config, GREEDY, GENEROUS, INDUSTRIOUS, LAZY, COMPETITIVE, WISE, FOOLISH,
+            FRIENDLY, STRONG, WEAK, ARTISTIC, MUSICAL, WORKMANLIKE, NOBLE);
     }
 
-        private static VillagePersonality personality(VillageEconomyJsonConfig config, String id,
-                                                      float markup, float interestModifier, float agreeableness)
-        {
-            VillagePersonality p = new VillagePersonality(id, markup, interestModifier);
-            p.setAgreeableness(agreeableness);
+    private static VillagePersonality personality(String id, float markup, float interestModifier, float agreeableness)
+    {
+        VillagePersonality p = new VillagePersonality(id, markup, interestModifier);
+        p.setAgreeableness(agreeableness);
+        return p;
+    }
+
+    private static void register(VillageEconomyJsonConfig config, VillagePersonality... personalities) {
+        for (VillagePersonality p : personalities)
             config.personalityModifiers.put(p.getId(), p);
-            return p;
-        }
+    }
+
+    private static void production(VillagePersonality p, int stage, EconomyResource... resources) {
+        for (EconomyResource r : resources) p.putProductionModifier(r, ResourceStage.of(stage));
+    }
+
+    private static void demand(VillagePersonality p, int stage, EconomyResource... resources) {
+        for (EconomyResource r : resources) p.putDemandModifier(r, ResourceStage.of(stage));
+    }
 
 
     private static void addCycleModifiers(VillageEconomyJsonConfig config) {
 
-        //Cycle modifiers - 1 drawn per village per cycle, additive with personality
         CycleModifier NONE = new CycleModifier(CycleModifier.NONE_ID, "none", 50);
 
         CycleModifier DROUGHT = new CycleModifier("drought", "A Drought", 10);
-        DROUGHT.putProductionModifier("bread", 0.5f);
+        DROUGHT.addProductionStage(config.getResource("bread"), ResourceStage.of(-2));
 
         CycleModifier GOLD_RUSH = new CycleModifier("gold_rush", "A Gold Rush", 5);
-        GOLD_RUSH.putDemandModifier("gold_ingot", 1.5f);
-        GOLD_RUSH.putProductionModifier("gold_ingot", 2f);
+        GOLD_RUSH.addDemandStage(config.getResource("gold_ingot"), ResourceStage.of(1));
+        GOLD_RUSH.addProductionStage(config.getResource("gold_ingot"), ResourceStage.of(2));
 
         config.cycleModifiers.put(NONE.getId(), NONE);
         config.cycleModifiers.put(DROUGHT.getId(), DROUGHT);

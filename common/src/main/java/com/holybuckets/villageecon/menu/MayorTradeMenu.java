@@ -174,10 +174,10 @@ public class MayorTradeMenu extends AbstractContainerMenu {
         for (EconomyResource resource : mayor.getActiveResources())
         {
             String id = resource.getResourceId();
-            int delta = mayor.getTradeDiff(id);
+            int delta = mayor.getTradeDiff(resource);
             boolean produces = resource.productionAt(level) > 0;
             offers.add(new MayorTradeOffer(id, resource.getItem(),
-                mayor.getAvailable(id), mayor.getQuota(id), mayor.playerPrice(id), delta, produces));
+                mayor.getAvailable(resource), mayor.getQuota(resource), mayor.playerPrice(resource), delta, produces));
         }
         return offers;
     }

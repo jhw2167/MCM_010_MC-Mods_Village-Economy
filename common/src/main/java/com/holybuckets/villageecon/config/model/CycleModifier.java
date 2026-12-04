@@ -6,6 +6,7 @@ import com.holybuckets.villageecon.config.VillageEconConfig;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Function;
 
 
 public class CycleModifier {
@@ -17,11 +18,10 @@ public class CycleModifier {
     private final String id;
     private String displayName;
     private int weight;
-    private final Map<String, Float> resourceDemandModifiers = new LinkedHashMap<>();
-    private final Map<String, Float> resourceProductionModifiers = new LinkedHashMap<>();
+    private final Map<EconomyResource, ResourceStage> resourceDemandModifiers = new LinkedHashMap<>();
+    private final Map<EconomyResource, ResourceStage> resourceProductionModifiers = new LinkedHashMap<>();
 
 
-    //** Constructors **//
     public CycleModifier(String id) {
         this.id = (id == null) ? "" : id.trim();
         this.displayName = this.id;
@@ -36,8 +36,6 @@ public class CycleModifier {
     }
 
 
-    //** Getters **//
-
     public String getId() { return id; }
 
     public String getDisplayName() { return displayName; }
@@ -46,21 +44,18 @@ public class CycleModifier {
 
     public boolean isNone() { return NONE_ID.equalsIgnoreCase(id); }
 
-    /** Demand modifier applied this cycle for the given resource; defaults to 1 (neutral) **/
-    public float getDemandModifier(String resourceId) {
-        return resourceDemandModifiers.getOrDefault(resourceId, 1f);
+    public ResourceStage getDemandStage(EconomyResource resource) {
+        return resourceDemandModifiers.getOrDefault(resource, ResourceStage.NONE);
     }
 
-    /** Production modifier applied this cycle for the given resource; defaults to 1 (neutral) **/
-    public float getProductionModifier(String resourceId) {
-        return resourceProductionModifiers.getOrDefault(resourceId, 1f);
+    public ResourceStage getProductionStage(EconomyResource resource) {
+        return resourceProductionModifiers.getOrDefault(resource, ResourceStage.NONE);
     }
 
-    public Map<String, Float> getResourceDemandModifiers() { return resourceDemandModifiers; }
+    public Map<EconomyResource, ResourceStage> getResourceDemandModifiers() { return resourceDemandModifiers; }
 
-    public Map<String, Float> getResourceProductionModifiers() { return resourceProductionModifiers; }
+    public Map<EconomyResource, ResourceStage> getResourceProductionModifiers() { return resourceProductionModifiers; }
 
-    //** Setters **//
 
     public void setWeight(Integer weight) {
         if (weight == null || weight < 0) {
@@ -72,23 +67,29 @@ public class CycleModifier {
         this.weight = weight;
     }
 
-    public void putDemandModifier(String resourceId, Float value) {
-        putModifier(resourceDemandModifiers, resourceId, value, "resourceDemandModifiers");
+    public void putDemandModifier(EconomyResource resource, ResourceStage stage) {
+        putModifier(resourceDemandModifiers, resource, stage);
     }
 
-    public void putProductionModifier(String resourceId, Float value) {
-        putModifier(resourceProductionModifiers, resourceId, value, "resourceProductionModifiers");
+    public void putProductionModifier(EconomyResource resource, ResourceStage stage) {
+        putModifier(resourceProductionModifiers, resource, stage);
     }
 
-    private void putModifier(Map<String, Float> target, String resourceId, Float value, String property) {
-        if (value == null || value < 0) {
-            target.put(resourceId, VillageEconConfig.DEF_RESOURCE_MODIFIER);
-            return;
-        }
-        target.put(resourceId, value);
+    public CycleModifier addDemandStage(EconomyResource resource, ResourceStage stage) {
+        putDemandModifier(resource, getDemandStage(resource).add(stage));
+        return this;
     }
 
-    //** Serialization **//
+    public CycleModifier addProductionStage(EconomyResource resource, ResourceStage stage) {
+        putProductionModifier(resource, getProductionStage(resource).add(stage));
+        return this;
+    }
+
+    private void putModifier(Map<EconomyResource, ResourceStage> target, EconomyResource resource, ResourceStage stage) {
+        if (resource == null) return;
+        target.put(resource, (stage == null) ? ResourceStage.NONE : stage);
+    }
+
 
     public JsonObject serialize()
     {
@@ -103,11 +104,10 @@ public class CycleModifier {
         return obj;
     }
 
-    public static CycleModifier deserialize(JsonObject obj)
+    public static CycleModifier deserialize(JsonObject obj, Function<String, EconomyResource> resolver)
     {
         String id = obj.has("id") ? obj.get("id").getAsString() : "";
-        CycleModifier modifier = new
-        CycleModifier(id);
+        CycleModifier modifier = new CycleModifier(id);
 
         if (id.isEmpty()) {
             LoggerProject.logError(CLASS_ID + "001", "Cycle modifier entry is missing 'id' property, entry will be pruned");
@@ -128,8 +128,8 @@ public class CycleModifier {
             LoggerProject.logError(CLASS_ID + "003", "Error parsing weight for cycle modifier: " + id + ". " + e.getMessage());
         }
 
-        VillagePersonality.deserializeModifierMap(obj, "resourceDemandModifiers", modifier::putDemandModifier, "cycle modifier: " + id);
-        VillagePersonality.deserializeModifierMap(obj, "resourceProductionModifiers", modifier::putProductionModifier, "cycle modifier: " + id);
+        VillagePersonality.deserializeModifierMap(obj, "resourceDemandModifiers", resolver, modifier::putDemandModifier, "cycle modifier: " + id);
+        VillagePersonality.deserializeModifierMap(obj, "resourceProductionModifiers", resolver, modifier::putProductionModifier, "cycle modifier: " + id);
 
         return modifier;
     }

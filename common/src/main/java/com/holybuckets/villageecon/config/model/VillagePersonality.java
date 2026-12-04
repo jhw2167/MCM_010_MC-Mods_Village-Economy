@@ -1,5 +1,6 @@
 package com.holybuckets.villageecon.config.model;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.holybuckets.villageecon.LoggerProject;
 import com.holybuckets.villageecon.config.VillageEconConfig;
@@ -9,34 +10,22 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
 
-/**
- * Class: VillagePersonality
- * Description: Represents a single village personality configuration entry.
- * At most one personality is assigned to a village, and the assignment is permanent.
- * A personality modifies the village's markup when selling to players, its interest
- * rate, and how much it values (demand) and yields (production) each resource.
- *
- * resourceDemandModifiers / resourceProductionModifiers are keyed by resource id
- * (the raw item name used in the resources section) and default to 1.0.
- */
 public class VillagePersonality {
 
     public static final String CLASS_ID = "008";
 
-    private final String id;                //id is never rendered in game
-    private float markup;                   //markup rate when village sells goods to player
-    private float interestModifier;         //multiplier on the global interest rate
-    private float agreeableness;            //0..1 haggling disposition: 1 accepts any profitable trade, 0 demands full expected profit
-    private final Map<String, Float> resourceDemandModifiers = new LinkedHashMap<>();
-    private final Map<String, Float> resourceProductionModifiers = new LinkedHashMap<>();
-    private final Map<String, Float> typeDemandModifiers = new LinkedHashMap<>();
-    private final Map<String, Float> typeProductionModifiers = new LinkedHashMap<>();
+    private final String id;
+    private float markup;
+    private float interestModifier;
+    private float agreeableness;
+    private final Map<EconomyResource, ResourceStage> resourceDemandModifiers = new LinkedHashMap<>();
+    private final Map<EconomyResource, ResourceStage> resourceProductionModifiers = new LinkedHashMap<>();
     private final Set<ResourceLocation> biomeWhiteList = new HashSet<>();
     private final Set<ResourceLocation> biomeBlackList = new HashSet<>();
 
-
-    //** Constructors **//
 
     public VillagePersonality(String id) {
         this.id = (id == null) ? "" : id.trim();
@@ -52,8 +41,6 @@ public class VillagePersonality {
     }
 
 
-    //** Getters **//
-
     public String getId() { return id; }
 
     public float getMarkup() { return markup; }
@@ -62,59 +49,28 @@ public class VillagePersonality {
 
     public float getAgreeableness() { return agreeableness; }
 
-    /** How much this personality values the given resource on the market; defaults to 1 **/
-    public float getDemandModifier(String resourceId) {
-        return resourceDemandModifiers.getOrDefault(resourceId, 1f);
+    public ResourceStage getDemandStage(EconomyResource resource) {
+        return resourceDemandModifiers.getOrDefault(resource, ResourceStage.NONE);
     }
 
-    /** How well this personality produces the given resource; defaults to 1 **/
-    public float getProductionModifier(String resourceId) {
-        return resourceProductionModifiers.getOrDefault(resourceId, 1f);
+    public ResourceStage getProductionStage(EconomyResource resource) {
+        return resourceProductionModifiers.getOrDefault(resource, ResourceStage.NONE);
     }
 
-    /** Blanket demand bonus applied to every resource of the given class; defaults to 1 **/
-    public float getTypeDemandModifier(EconomyResource.ResourceType type) {
-        if (type == null) return 1f;
-        return typeDemandModifiers.getOrDefault(type.name(), 1f);
-    }
+    public Map<EconomyResource, ResourceStage> getResourceDemandModifiers() { return resourceDemandModifiers; }
 
-    /** Blanket production bonus applied to every resource of the given class; defaults to 1 **/
-    public float getTypeProductionModifier(EconomyResource.ResourceType type) {
-        if (type == null) return 1f;
-        return typeProductionModifiers.getOrDefault(type.name(), 1f);
-    }
-
-    /** Item specific demand boon scaled by the blanket bonus for its resource class **/
-    public float getDemandModifier(String resourceId, EconomyResource.ResourceType type) {
-        return getDemandModifier(resourceId) * getTypeDemandModifier(type);
-    }
-
-    /** Item specific production boon scaled by the blanket bonus for its resource class **/
-    public float getProductionModifier(String resourceId, EconomyResource.ResourceType type) {
-        return getProductionModifier(resourceId) * getTypeProductionModifier(type);
-    }
-
-    public Map<String, Float> getResourceDemandModifiers() { return resourceDemandModifiers; }
-
-    public Map<String, Float> getResourceProductionModifiers() { return resourceProductionModifiers; }
-
-    public Map<String, Float> getTypeDemandModifiers() { return typeDemandModifiers; }
-
-    public Map<String, Float> getTypeProductionModifiers() { return typeProductionModifiers; }
+    public Map<EconomyResource, ResourceStage> getResourceProductionModifiers() { return resourceProductionModifiers; }
 
     public Set<ResourceLocation> getBiomeWhiteList() { return biomeWhiteList; }
 
     public Set<ResourceLocation> getBiomeBlackList() { return biomeBlackList; }
 
-    /** True if this personality may be assigned to a village in the given biome **/
     public boolean allowsBiome(ResourceLocation biome) {
         if (biome == null) return true;
         if (biomeBlackList.contains(biome)) return false;
         return biomeWhiteList.isEmpty() || biomeWhiteList.contains(biome);
     }
 
-
-    //** Setters **//
 
     public void setMarkup(Float markup) {
         if (markup == null || markup < 0) {
@@ -146,77 +102,35 @@ public class VillagePersonality {
         this.agreeableness = agreeableness;
     }
 
-    public void putDemandModifier(String resourceId, Float value) {
-        putModifier(resourceDemandModifiers, resourceId, value, "resourceDemandModifiers");
+    public void putDemandModifier(EconomyResource resource, ResourceStage stage) {
+        putModifier(resourceDemandModifiers, resource, stage, "resourceDemandModifiers");
     }
 
-    public void putProductionModifier(String resourceId, Float value) {
-        putModifier(resourceProductionModifiers, resourceId, value, "resourceProductionModifiers");
+    public void putProductionModifier(EconomyResource resource, ResourceStage stage) {
+        putModifier(resourceProductionModifiers, resource, stage, "resourceProductionModifiers");
     }
 
-    /**
-     * Converts a whole stage into its production factor. Stages move in half steps
-     * above the base production value and quarter steps below it:
-     * -3 or lower = 0%, -2 = 25%, -1 = 50%, 0 = no effect, 1 = 150%, 2 = 200%, 3 = 250%
-     */
-    public static float stageFactor(int stage) {
-        if (stage >= 0) return 1f + 0.5f * stage;
-        if (stage == -1) return 0.5f;
-        if (stage == -2) return 0.25f;
-        return 0f;
+    public VillagePersonality addDemandStage(EconomyResource resource, ResourceStage stage) {
+        putDemandModifier(resource, getDemandStage(resource).add(stage));
+        return this;
     }
 
-    public void putTypeDemandStage(EconomyResource.ResourceType type, int stage) {
-        putTypeDemandModifier(type, stageFactor(stage));
+    public VillagePersonality addProductionStage(EconomyResource resource, ResourceStage stage) {
+        putProductionModifier(resource, getProductionStage(resource).add(stage));
+        return this;
     }
 
-    public void putTypeProductionStage(EconomyResource.ResourceType type, int stage) {
-        putTypeProductionModifier(type, stageFactor(stage));
-    }
-
-    public void putTypeDemandModifier(EconomyResource.ResourceType type, Float value) {
-        if (type == null) return;
-        putModifier(typeDemandModifiers, type.name(), value, "typeDemandModifiers");
-    }
-
-    public void putTypeProductionModifier(EconomyResource.ResourceType type, Float value) {
-        if (type == null) return;
-        putModifier(typeProductionModifiers, type.name(), value, "typeProductionModifiers");
-    }
-
-    public void putTypeDemandModifier(String typeName, Float value) {
-        EconomyResource.ResourceType type = parseType(typeName, "typeDemandModifiers");
-        if (type != null) putTypeDemandModifier(type, value);
-    }
-
-    public void putTypeProductionModifier(String typeName, Float value) {
-        EconomyResource.ResourceType type = parseType(typeName, "typeProductionModifiers");
-        if (type != null) putTypeProductionModifier(type, value);
-    }
-
-    private EconomyResource.ResourceType parseType(String typeName, String property) {
-        if (typeName == null) return null;
-        try {
-            return EconomyResource.ResourceType.valueOf(typeName.trim().toUpperCase());
-        } catch (Exception e) {
-            LoggerProject.logWarning(CLASS_ID + "010", "Unknown resource class '" + typeName
-                + "' in " + property + " for personality: " + id + ". Expected staple, basic or luxury");
-            return null;
-        }
-    }
-
-    private void putModifier(Map<String, Float> target, String resourceId, Float value, String property) {
-        if (value == null || value < 0) {
+    private void putModifier(Map<EconomyResource, ResourceStage> target, EconomyResource resource, ResourceStage stage, String property) {
+        if (resource == null) return;
+        if (stage == null) {
             LoggerProject.logWarning(CLASS_ID + "007", "Invalid value in " + property + " for personality: " + id
-                + ". Using default value of " + VillageEconConfig.DEF_RESOURCE_MODIFIER);
-            target.put(resourceId, VillageEconConfig.DEF_RESOURCE_MODIFIER);
+                + ". Using default stage of 0");
+            target.put(resource, ResourceStage.NONE);
             return;
         }
-        target.put(resourceId, value);
+        target.put(resource, stage);
     }
 
-
-    //** Serialization **//
 
     public JsonObject serialize()
     {
@@ -229,37 +143,26 @@ public class VillagePersonality {
         obj.add("resourceDemandModifiers", serializeModifierMap(resourceDemandModifiers));
         obj.add("resourceProductionModifiers", serializeModifierMap(resourceProductionModifiers));
 
-        if (!typeDemandModifiers.isEmpty())
-            obj.add("typeDemandModifiers", serializeTypeMap(typeDemandModifiers));
-        if (!typeProductionModifiers.isEmpty())
-            obj.add("typeProductionModifiers", serializeTypeMap(typeProductionModifiers));
-
         if (!biomeWhiteList.isEmpty()) {
-            com.google.gson.JsonArray whitelist = new com.google.gson.JsonArray();
+            JsonArray whitelist = new JsonArray();
             biomeWhiteList.forEach(b -> whitelist.add(b.toString()));
             obj.add("biomeWhiteList", whitelist);
         }
         if (!biomeBlackList.isEmpty()) {
-            com.google.gson.JsonArray blacklist = new com.google.gson.JsonArray();
+            JsonArray blacklist = new JsonArray();
             biomeBlackList.forEach(b -> blacklist.add(b.toString()));
             obj.add("biomeBlackList", blacklist);
         }
         return obj;
     }
 
-    static JsonObject serializeModifierMap(Map<String, Float> map) {
+    static JsonObject serializeModifierMap(Map<EconomyResource, ResourceStage> map) {
         JsonObject obj = new JsonObject();
-        map.forEach(obj::addProperty);
+        ResourceStage.serializeStages(map, obj);
         return obj;
     }
 
-    static JsonObject serializeTypeMap(Map<String, Float> map) {
-        JsonObject obj = new JsonObject();
-        map.forEach((key, value) -> obj.addProperty(key.toLowerCase(), value));
-        return obj;
-    }
-
-    public static VillagePersonality deserialize(JsonObject obj)
+    public static VillagePersonality deserialize(JsonObject obj, Function<String, EconomyResource> resolver)
     {
         String id = obj.has("id") ? obj.get("id").getAsString() : "";
         VillagePersonality personality = new VillagePersonality(id);
@@ -290,10 +193,8 @@ public class VillagePersonality {
             LoggerProject.logError(CLASS_ID + "009", "Error parsing agreeableness for personality: " + id + ". " + e.getMessage());
         }
 
-        deserializeModifierMap(obj, "resourceDemandModifiers", personality::putDemandModifier, id);
-        deserializeModifierMap(obj, "resourceProductionModifiers", personality::putProductionModifier, id);
-        deserializeModifierMap(obj, "typeDemandModifiers", personality::putTypeDemandModifier, id);
-        deserializeModifierMap(obj, "typeProductionModifiers", personality::putTypeProductionModifier, id);
+        deserializeModifierMap(obj, "resourceDemandModifiers", resolver, personality::putDemandModifier, "personality: " + id);
+        deserializeModifierMap(obj, "resourceProductionModifiers", resolver, personality::putProductionModifier, "personality: " + id);
 
         EconomyResource.parseBiomeList(obj, "biomeWhiteList", personality.biomeWhiteList, "personality: " + id);
         EconomyResource.parseBiomeList(obj, "biomeBlackList", personality.biomeBlackList, "personality: " + id);
@@ -301,18 +202,10 @@ public class VillagePersonality {
         return personality;
     }
 
-    static void deserializeModifierMap(JsonObject obj, String property,
-        java.util.function.BiConsumer<String, Float> consumer, String ownerId)
+    static void deserializeModifierMap(JsonObject obj, String property, Function<String, EconomyResource> resolver,
+        BiConsumer<EconomyResource, ResourceStage> consumer, String ownerId)
     {
         if (!obj.has(property) || !obj.get(property).isJsonObject()) return;
-        JsonObject map = obj.getAsJsonObject(property);
-        for (String key : map.keySet()) {
-            try {
-                consumer.accept(key, map.get(key).getAsFloat());
-            } catch (Exception e) {
-                LoggerProject.logError(CLASS_ID + "004", "Error parsing " + property + " entry '" + key
-                    + "' for: " + ownerId + ". " + e.getMessage());
-            }
-        }
+        ResourceStage.deserializeStages(obj.getAsJsonObject(property), resolver, consumer, ownerId + " " + property);
     }
 }
