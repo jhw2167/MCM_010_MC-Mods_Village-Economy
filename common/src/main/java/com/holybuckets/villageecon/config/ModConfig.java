@@ -38,7 +38,7 @@ public class ModConfig {
     private static ModConfig INSTANCE;
 
     private VillageEconomyJsonConfig economyConfig;
-    private VillageSpecialistJsonConfig specialistConfig;
+    private VillageSpecialistConfig specialistConfig;
     private final Set<ResourceLocation> villageStructures = new HashSet<>();
     private final Set<ResourceLocation> customMayorSpawnStructures = new HashSet<>();
 
@@ -74,7 +74,7 @@ public class ModConfig {
         return economyConfig;
     }
 
-    public VillageSpecialistJsonConfig getSpecialistConfig() {
+    public VillageSpecialistConfig getSpecialistConfig() {
         return specialistConfig;
     }
 
@@ -259,7 +259,7 @@ public class ModConfig {
     private void loadSpecialistConfig(VillageEconConfig activeConfig)
     {
         File configFile        = new File(activeConfig.villageEconomySpecialistConfig);
-        File defaultConfigFile = new File(VillageSpecialistJsonConfig.DEF_CONFIG_FILE_PATH);
+        File defaultConfigFile = new File(VillageSpecialistConfig.DEF_CONFIG_FILE_PATH);
 
         LoggerProject.logInfo("011010",
             "Loading village specialist config from: " + configFile.getAbsolutePath());
@@ -267,16 +267,16 @@ public class ModConfig {
         String json = HBUtil.FileIO.loadJsonConfigs(
             configFile,
             defaultConfigFile,
-            VillageSpecialistJsonConfig.buildDefaultConfig(economyConfig)
+            VillageSpecialistConfig.buildDefaultConfig(economyConfig)
         );
 
         try {
-            this.specialistConfig = new VillageSpecialistJsonConfig(economyConfig, json);
+            this.specialistConfig = new VillageSpecialistConfig(economyConfig, json);
         } catch (RuntimeException e) {
             String msg = String.format("Failed to parse user village specialist config JSON: %s. Error:\n %s.\n\n Default configs will be applied",
                 configFile.getAbsolutePath(), e.getCause());
             LoggerProject.logError("011011", msg);
-            this.specialistConfig = VillageSpecialistJsonConfig.buildDefaultConfig(economyConfig);
+            this.specialistConfig = VillageSpecialistConfig.buildDefaultConfig(economyConfig);
         }
 
         LoggerProject.logInfo("011012",

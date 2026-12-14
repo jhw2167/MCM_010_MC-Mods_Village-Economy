@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    { "item": "minecraft:ender_pearl" },
+    { "item": "minecraft:prismarine_shard" },
+    { "item": "minecraft:blaze_rod" },
+    { "item": "minecraft:ghast_tear" },
+    { "item": "minecraft:phantom_membrane" }
+  ],
+  "result": {
+    "item": "hbs_village_econ:rare_mob_parts",
+    "count": 1
+  }
+}

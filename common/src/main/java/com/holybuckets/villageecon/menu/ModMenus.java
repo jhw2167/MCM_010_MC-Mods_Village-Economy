@@ -1,7 +1,6 @@
 package com.holybuckets.villageecon.menu;
 
 import com.holybuckets.villageecon.Constants;
-import com.holybuckets.villageecon.block.be.TemplateBlockEntity;
 import net.blay09.mods.balm.api.DeferredObject;
 import net.blay09.mods.balm.api.menu.BalmMenus;
 import net.minecraft.core.BlockPos;
@@ -26,11 +25,6 @@ public class ModMenus {
                 BlockPos pos = buf.readBlockPos();
                 Level level = inventory.player.level();
                 BlockEntity be = inventory.player.level().getBlockEntity(pos);
-                if( be instanceof TemplateBlockEntity) {
-                    TemplateBlockEntity cbe = (TemplateBlockEntity) be;
-                    cbe.setLevel(level);
-                    return new TemplateChestEntityMenu(syncId, inventory, cbe);
-                }
                 return null;
             });
     }

@@ -5,6 +5,7 @@ import com.holybuckets.villageecon.LoggerProject;
 import com.holybuckets.villageecon.config.ModConfig;
 import com.holybuckets.villageecon.config.VillageEconConfig;
 import com.holybuckets.villageecon.config.VillageEconomyJsonConfig;
+import com.holybuckets.villageecon.config.VillageSpecialistConfig;
 import com.holybuckets.villageecon.config.model.BiasModifier;
 import com.holybuckets.villageecon.config.model.CycleModifier;
 import com.holybuckets.villageecon.config.model.EconomyResource;
@@ -13,7 +14,6 @@ import com.holybuckets.villageecon.config.model.ResourceStage;
 import com.holybuckets.villageecon.config.model.VillagePersonality;
 import com.holybuckets.villageecon.core.EconomyMath;
 import com.holybuckets.villageecon.core.MarketState;
-import com.holybuckets.villageecon.config.VillageSpecialistJsonConfig;
 import com.holybuckets.villageecon.core.TradeEngine;
 import com.holybuckets.villageecon.core.VillageManager;
 import com.holybuckets.villageecon.core.VillageSpecialists;
@@ -23,9 +23,8 @@ import com.holybuckets.villageecon.entity.MayorEntity;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.minecraft.world.item.Item;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
@@ -69,7 +68,7 @@ public class Mayor {
     private final ResourceLedger theoLedger = new ResourceLedger();
     private CycleModifier currentCycleModifier;
     private final Map<EconomyResource, Float> demand = new LinkedHashMap<>();
-    private final Set<Specialist> specialists = new HashSet<>();
+    private final Map<UUID, Specialist> specialists = new HashMap<>();
     private final Set<EconomyResource> tradedResources = new HashSet<>();
     private final BiasModifier biasModifier = new BiasModifier();
     private transient int interactingPlayers = 0;
@@ -277,7 +276,7 @@ public class Mayor {
         return personalityModifier.getProductionStage(resource)
             .add(biomeModifier.getProductionStage(resource))
             .add(cycleModifier().getProductionStage(resource))
-            .add(VillageSpecialists.calculateBonus(resource, specialists));
+            .add(VillageSpecialists.calculateBonus(resource, getSpecialistTypes()));
     }
 
     public int productionPerCycle(EconomyResource resource) {
@@ -293,8 +292,12 @@ public class Mayor {
     }
 
 
-    public Set<Specialist> getSpecialists() {
-        return Collections.unmodifiableSet(specialists);
+    public Map<UUID, Specialist> getSpecialists() {
+        return Collections.unmodifiableMap(specialists);
+    }
+
+    public Set<Specialist> getSpecialistTypes() {
+        return new HashSet<>(specialists.values());
     }
 
     public void clearSpecialists() {
@@ -302,14 +305,10 @@ public class Mayor {
     }
 
     public boolean addSpecialist(Entity entity) {
-        if (entity == null) return false;
-        ModConfig config = ModConfig.getInstance();
-        VillageSpecialistJsonConfig specialistConfig = (config != null) ? config.getSpecialistConfig() : null;
-        if (specialistConfig == null) return false;
-
-        Specialist template = specialistConfig.getSpecialist(entity);
-        if (template == null) return false;
-        return specialists.add(template.forEntity(entity));
+        Specialist specialist = Specialist.of(entity);
+        if (specialist == null) return false;
+        specialists.put(entity.getUUID(), specialist);
+        return true;
     }
 
 
@@ -573,6 +572,10 @@ public class Mayor {
         return cycleModifier();
     }
 
+    private void assessInvestments() {
+        
+    }
+
 
     //** Static
     public static Mayor getMayor(Level level, String villageChunkId) {
@@ -599,10 +602,9 @@ public class Mayor {
         tag.put("theoLedger", theoLedger.serializeNBT());
         tag.putString("currentCycleModifier", cycleModifier().getId());
 
-        ListTag specialistTags = new ListTag();
-        for (Specialist specialist : specialists)
-            specialistTags.add(specialist.serializeNBT());
-        tag.put("specialists", specialistTags);
+        CompoundTag specialistTag = new CompoundTag();
+        specialists.forEach((uuid, specialist) -> specialistTag.putString(uuid.toString(), specialist.getProfession().toString()));
+        tag.put("specialists", specialistTag);
         return tag;
     }
 
@@ -634,10 +636,17 @@ public class Mayor {
         }
 
         specialists.clear();
-        ListTag specialistTags = tag.getList("specialists", Tag.TAG_COMPOUND);
-        for (int i = 0; i < specialistTags.size(); i++) {
-            Specialist specialist = Specialist.deserializeNBT(specialistTags.getCompound(i));
-            if (specialist != null) specialists.add(specialist);
+        VillageSpecialistConfig specialistConfig = ModConfig.getInstance().getSpecialistConfig();
+        CompoundTag specialistTag = tag.getCompound("specialists");
+        for (String key : specialistTag.getAllKeys()) {
+            Specialist specialist = (specialistConfig != null)
+                ? specialistConfig.getSpecialist(ResourceLocation.tryParse(specialistTag.getString(key))) : null;
+            if (specialist == null) continue;
+            try {
+                specialists.put(UUID.fromString(key), specialist);
+            } catch (IllegalArgumentException e) {
+                LoggerProject.logWarning(CLASS_ID + "003", "Invalid specialist uuid '" + key + "' on mayor " + villageChunkId);
+            }
         }
     }
 

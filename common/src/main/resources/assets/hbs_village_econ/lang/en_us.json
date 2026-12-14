@@ -8,5 +8,8 @@
   "screen.hbs_village_econ.sale_price": "Price: %s",
   "screen.hbs_village_econ.sale_quantity": "Quantity: %s",
   "screen.hbs_village_econ.stored": "Stored: %s",
-  "screen.hbs_village_econ.projected": "Projected: %s"
+  "screen.hbs_village_econ.projected": "Projected: %s",
+  "item.hbs_village_econ.mob_parts": "Mob Parts",
+  "item.hbs_village_econ.rare_mob_parts": "Rare Mob Parts",
+  "itemGroup.hbs_village_econ.hbs_village_econ": "Village Economy"
 }

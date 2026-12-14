@@ -235,13 +235,32 @@ public class VillageEconomyJsonConfig implements IStringSerializable {
         EconomyResource BREAD = new EconomyResource(ResourceType.STAPLE, "bread",
             16, 1.35f, 0.6f);
 
+        EconomyResource WOOL = new EconomyResource(ResourceType.STAPLE, "white_wool",
+            16, 1.35f, 0.6f);
+        WOOL.setUseTagsRaw("#minecraft:wool");
+
         config.staples.put(OAK_LOG.getResourceId(), OAK_LOG);
         config.staples.put(BREAD.getResourceId(), BREAD);
+        config.staples.put(WOOL.getResourceId(), WOOL);
 
         //Basics - only produced by the village at basicResourceStartLevel and up
         EconomyResource IRON = new EconomyResource(ResourceType.BASIC, "iron_ingot",
             8, 1.2f, 0.5f);
+
+        EconomyResource MOB_PARTS = new EconomyResource(ResourceType.BASIC, "hbs_village_econ:mob_parts",
+            8, 1.2f, 0.5f);
+
+        EconomyResource BOOK = new EconomyResource(ResourceType.BASIC, "book",
+            8, 1.2f, 0.5f);
+
+        EconomyResource MEAT = new EconomyResource(ResourceType.BASIC, "beef",
+            8, 1.2f, 0.5f);
+        MEAT.setUseTagsRaw("#hbs_village_econ:raw_meat");
+
         config.basics.put(IRON.getResourceId(), IRON);
+        config.basics.put(MOB_PARTS.getResourceId(), MOB_PARTS);
+        config.basics.put(BOOK.getResourceId(), BOOK);
+        config.basics.put(MEAT.getResourceId(), MEAT);
 
         //Luxuries - only produced at luxuryResourceStartLevel and up, assigned per village by weight
         EconomyResource GOLD = new EconomyResource(ResourceType.LUXURY, "gold_ingot",
