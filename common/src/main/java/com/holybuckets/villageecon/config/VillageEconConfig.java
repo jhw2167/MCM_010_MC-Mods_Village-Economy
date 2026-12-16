@@ -34,7 +34,7 @@ public class VillageEconConfig {
     public static final int INDUSTRIAL_RESOURCE_START_LEVEL = 6;
     public static final int LUXURY_RESOURCE_START_LEVEL = 8;
     public static final int ASSIGNED_LUXURY_RESOURCE_COUNT = 2;
-    public static final int DEF_CYCLE_LENGTH_DAYS = 16;
+    public static final int DEF_CYCLE_LENGTH_DAYS = 2;
     public static final float DEF_MARKUP = 1f;
     public static final int STARTING_VILLAGE_LEVEL = 2;
     public static final int DEF_START_PRODUCTION = 16;

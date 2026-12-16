@@ -141,7 +141,7 @@ public class MayorTradeMenu extends AbstractContainerMenu {
         }
 
         for (int col = 0; col < 9; col++) {
-            this.addSlot(new Slot(playerInventory, col, INV_X + col * 18, HOTBAR_Y));
+            this.addSlot(new ToggleSlot(playerInventory, col, INV_X + col * 18, HOTBAR_Y));
         }
 
         this.addDataSlot(outputAmount);

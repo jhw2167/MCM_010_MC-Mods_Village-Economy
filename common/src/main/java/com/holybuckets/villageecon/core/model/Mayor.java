@@ -396,6 +396,7 @@ public class Mayor {
              q, b, resource, overSupply);
             float tradeDemand = d;
             if(sell >= 0 && sell > d) tradeDemand = -sell;
+            if(resource.getType() == ResourceType.LUXURY) tradeDemand = Math.min(0f, -sell);
 
             //apply bias modifier
             float bias = biasModifier.getBias(resource);
@@ -634,6 +635,7 @@ public class Mayor {
         int overSupply = Math.max(0, supply - EconomyMath.quota(villageLevel, resource));
         float buy = EconomyMath.margDemBuy(villageLevel, 1, interestRate(), q, b, resource, overSupply);
         float sell = EconomyMath.margDemSale(villageLevel, 1, interestRate(), q, b, resource, overSupply);
+        if (resource.getType() == ResourceType.LUXURY) return Math.max(0f, sell);
         return Math.max(0f, Math.max(buy, sell));
     }
 

@@ -40,6 +40,7 @@ public class EconomyMath {
      * Fraction of resource quota reached: q_j = s_j / (2 * rho_{j, L+1})
      */
     public static float quotaFraction(int level, int supply,  EconomyResource resource) {
+        if(resource.getType() == EconomyResource.ResourceType.LUXURY) return 1f;
         if(level >= VillageEconConfig.MAX_VILLAGE_LEVEL ) return 0f;
         float resourceQuota = quota(level, resource);
         if(resourceQuota <= 0f) return 0f;

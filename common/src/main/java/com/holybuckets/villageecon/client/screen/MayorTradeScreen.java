@@ -28,7 +28,7 @@ import java.util.List;
 public class MayorTradeScreen extends AbstractContainerScreen<MayorTradeMenu> {
 
     private static final ResourceLocation TEXTURE_GRAPH =
-        new ResourceLocation(Constants.MOD_ID, "textures/gui/trade_screen_graph_gui.png");
+        new ResourceLocation(Constants.MOD_ID, "textures/gui/trade_screen_graph_gui2.png");
     private static final ResourceLocation TEXTURE_INV =
         new ResourceLocation(Constants.MOD_ID, "textures/gui/trade_screen_inv_gui.png");
     private static final ResourceLocation VILLAGER_LOCATION =
@@ -62,7 +62,7 @@ public class MayorTradeScreen extends AbstractContainerScreen<MayorTradeMenu> {
     private static final float MARKER_SCALE = 0.5f;
     private static final int MARKER_SIZE = (int) (16 * MARKER_SCALE);
 
-    private static final int LEDGER_Y = 90;
+    private static final int LEDGER_Y = 92;
     private static final int LEDGER_COLUMNS = 3;
     private static final int LEDGER_ROW_HEIGHT = 18;
     private static final int LEDGER_ROWS = 3;
@@ -176,7 +176,7 @@ public class MayorTradeScreen extends AbstractContainerScreen<MayorTradeMenu> {
                 ARROW_U, ARROW_V, ARROW_WIDTH, ARROW_HEIGHT, TEXTURE_WIDTH, TEXTURE_HEIGHT);
 
             renderCount(gui, offer.getIcon(), x + OFFER_QUOTA_X, y + OFFER_ITEM_Y, offer.getQuotaAmount(), true);
-            renderCount(gui, currency, x + OFFER_RATE_X, y + OFFER_ITEM_Y, Math.round(offer.getMarketRate()), false);
+            renderCount(gui, currency, x + OFFER_RATE_X, y + OFFER_ITEM_Y, Mth.ceil(offer.getMarketRate()), false);
 
             gui.pose().popPose();
         }
