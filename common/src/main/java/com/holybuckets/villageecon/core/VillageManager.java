@@ -20,8 +20,11 @@ import com.holybuckets.foundation.structure.StructureInfo;
 import com.holybuckets.villageecon.Constants;
 import com.holybuckets.villageecon.LoggerProject;
 import com.holybuckets.villageecon.config.ModConfig;
+import com.holybuckets.villageecon.config.VillageSpecialistConfig;
 import com.holybuckets.villageecon.config.model.EconomyResource;
+import com.holybuckets.villageecon.core.model.ActiveSpecialist;
 import com.holybuckets.villageecon.core.model.Mayor;
+import com.holybuckets.villageecon.core.model.Specialist;
 import com.holybuckets.villageecon.core.model.VillageEconomyChunk;
 import com.holybuckets.villageecon.core.trade.Bazaar;
 import com.holybuckets.villageecon.core.trade.Market;
@@ -32,6 +35,7 @@ import com.holybuckets.villageecon.networking.LedgerSalesSync;
 import com.holybuckets.villageecon.entity.MayorEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.blay09.mods.balm.api.event.ChunkLoadingEvent;
 import net.blay09.mods.balm.api.event.EventPriority;
 import net.blay09.mods.balm.api.event.LevelLoadingEvent;
@@ -67,6 +71,7 @@ public class VillageManager {
     private static final String KEY_MAYORS_TO_RELOAD = "mayorsToReload";
     private static final String KEY_VILLAGE_CHUNKS = "villageChunks";
     private static final String KEY_MARKET_RATES = "marketRates";
+    private static final String KEY_PENDING_SPECIALIST_LOADS = "pendingSpecialistLoads";
 
     /** Times a restored rate is re-applied, so it fully saturates the moving average **/
     private static final int MARKET_RATE_SEED_SAMPLES = 20;
@@ -92,6 +97,7 @@ public class VillageManager {
 
     /** resourceId to market rate, read at load and applied once the Bazaar exists **/
     private final Map<String, Float> persistedMarketRates = new LinkedHashMap<>();
+    private final Map<ChunkPos, List<ActiveSpecialist>> persistedPendingSpecialists = new LinkedHashMap<>();
 
     private boolean initialSyncDone;
     private int syncIndex;
@@ -233,12 +239,14 @@ public class VillageManager {
         persistedMayorChunkpos.remove(pos);
         if (existing != null) {
             existing.attachEntity(entity);
+            claimPendingSpecialists(existing, pos);
             return;
         }
 
         Mayor mayor = new Mayor(level, tag);
         mayor.setVillageChunkId(villageChunkId);
         mayor.attachEntity(entity);
+        claimPendingSpecialists(mayor, pos);
         mayor.syncLedgers(entity);
         mayors.put(pos, mayor);
     }
@@ -247,6 +255,15 @@ public class VillageManager {
         if (mayor == null || mayor.getChunkPos() == null) return;
         mayors.put(mayor.getChunkPos(), mayor);
         villagesWithDeadOrLostMayors.remove(mayor.getChunkPos());
+        claimPendingSpecialists(mayor, mayor.getChunkPos());
+    }
+
+    private void claimPendingSpecialists(Mayor mayor, ChunkPos pos)
+    {
+        List<ActiveSpecialist> pending = persistedPendingSpecialists.remove(pos);
+        if (pending == null) return;
+        for (ActiveSpecialist specialist : pending)
+            mayor.enqueueSpecialist(specialist);
     }
 
     public static void markMayorDead(ServerLevel level, ChunkPos pos) {
@@ -415,6 +432,10 @@ public class VillageManager {
         for (Mayor mayor : mayors.values()) {
             mayor.cycleProcess();
         }
+        InvestmentEngine.runInvestments(mayors.values());
+        for (Mayor mayor : mayors.values()) {
+            mayor.completeCycle();
+        }
 
         TradeEngine.executeScheduledTrades();
         syncVillageChunks();
@@ -487,6 +508,7 @@ public class VillageManager {
         loadChunkPosSet(worldData, KEY_VILLAGE_CHUNKS, persistedMayorChunkpos);
 
         loadMarketRates(worldData);
+        loadPendingSpecialists(worldData);
 
         LoggerProject.logDebug("012003", "Loaded cycle state: day " + dayOfCycle
             + " of cycle " + cycleIndex + "; " + villagesWithDeadOrLostMayors.size() + " mayor(s) queued for respawn");
@@ -506,6 +528,7 @@ public class VillageManager {
         worldData.addProperty(key(KEY_VILLAGE_CHUNKS), toChunkIdArray(known));
 
         worldData.addProperty(key(KEY_MARKET_RATES), marketRatesToJson());
+        worldData.addProperty(key(KEY_PENDING_SPECIALIST_LOADS), pendingSpecialistsToJson());
 
         TransactionLog log = TransactionLog.get(level);
         if (log != null) log.save(ds);
@@ -574,6 +597,56 @@ public class VillageManager {
             }
 
             LoggerProject.logInfo("012009", "Restored " + restored + " market rate(s) from the datastore");
+        }
+
+        private JsonObject pendingSpecialistsToJson()
+        {
+            JsonObject loads = new JsonObject();
+            persistedPendingSpecialists.forEach((pos, pending) -> loads.add(ChunkUtil.getId(pos), toSpecialistArray(pending)));
+
+            for (Mayor mayor : mayors.values()) {
+                if (mayor.getChunkPos() == null || mayor.getPendingSpecialists().isEmpty()) continue;
+                loads.add(ChunkUtil.getId(mayor.getChunkPos()), toSpecialistArray(mayor.getPendingSpecialists()));
+            }
+            return loads;
+        }
+
+        private static JsonArray toSpecialistArray(Collection<ActiveSpecialist> pending)
+        {
+            JsonArray arr = new JsonArray();
+            for (ActiveSpecialist specialist : pending)
+                arr.add(specialist.getProfession() + ":" + specialist.getTier());
+            return arr;
+        }
+
+        private void loadPendingSpecialists(WorldSaveData worldData)
+        {
+            persistedPendingSpecialists.clear();
+
+            JsonElement el = worldData.get(key(KEY_PENDING_SPECIALIST_LOADS));
+            VillageSpecialistConfig specialistConfig = MOD_CONFIG.getSpecialistConfig();
+            if (el == null || !el.isJsonObject() || specialistConfig == null) return;
+
+            for (Map.Entry<String, JsonElement> entry : el.getAsJsonObject().entrySet())
+            {
+                List<ActiveSpecialist> pending = new ArrayList<>();
+                try {
+                    for (JsonElement value : entry.getValue().getAsJsonArray()) {
+                        String raw = value.getAsString();
+                        int split = raw.lastIndexOf(':');
+                        Specialist specialist = specialistConfig.getSpecialist(ResourceLocation.tryParse(raw.substring(0, split)));
+                        if (specialist == null) {
+                            LoggerProject.logWarning("012010", "Unknown pending specialist " + raw + " for village " + entry.getKey());
+                            continue;
+                        }
+                        pending.add(new ActiveSpecialist(specialist, Integer.parseInt(raw.substring(split + 1))));
+                    }
+                    if (!pending.isEmpty()) persistedPendingSpecialists.put(ChunkUtil.getChunkPos(entry.getKey()), pending);
+                } catch (Exception e) {
+                    LoggerProject.logWarning("012011", "Could not parse pending specialists for village "
+                        + entry.getKey() + ": " + entry.getValue() + ". " + e.getMessage());
+                }
+            }
         }
 
         private static JsonArray toChunkIdArray(Set<ChunkPos> positions)
@@ -665,6 +738,7 @@ public class VillageManager {
             manager.mayors.clear();
             manager.villagesWithDeadOrLostMayors.clear();
             manager.persistedMayorChunkpos.clear();
+            manager.persistedPendingSpecialists.clear();
         }
         MANAGERS.clear();
         TransactionLog.clearAll();

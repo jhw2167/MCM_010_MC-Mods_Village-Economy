@@ -15,7 +15,13 @@ public class VillageEconConfig {
 
     public static final String DEF_VILLAGE_ECONOMY_CONFIG_PATH = "config/HBVillageEconomyConfig.json";
     public static final String DEF_VILLAGE_SPECIALIST_CONFIG_PATH = "config/HBVillageEconomySpecialists.json";
-    public static final int DEF_SPECIALIST_SCAN_RADIUS_CHUNKS = 5;
+    public static final int SPECIALIST_SCAN_RADIUS_CHUNKS = 5;
+    public static final int INVESTMENT_PAYBACK_CYCLES = 2;
+    public static final int INVESTMENT_HORIZON_CYCLES = 4;
+    public static final float INVESTMENT_TIER_MULTIPLIER = 1.5f;
+    public static final float INVESTMENT_BASE_RETURN = 0.25f;
+    public static final float INVESTMENT_STOCKPILE_INTEREST_DISCOUNT = 0.05f;
+    public static final int INVESTMENT_MIN_BID_HALF_CYCLES = 2;
 
     public static final int MAX_VILLAGE_LEVEL = 10;
     public static final float DEF_STARTING_RESERVE_CURRENCY = 100f;
@@ -24,9 +30,10 @@ public class VillageEconConfig {
     public static final float DEF_DEMAND_DAMPENING_FACTOR = 0.5f;
     public static final float DEF_GLOBAL_INTEREST_RATE = 1.1f;
     public static final int STAPLE_RESOURCE_START_LEVEL = 1;
-    public static final int DEF_BASIC_RESOURCE_START_LEVEL = 4;
-    public static final int DEF_LUXURY_RESOURCE_START_LEVEL = 6;
-    public static final int DEF_ASSIGNED_LUXURY_RESOURCE_COUNT = 2;
+    public static final int BASIC_RESOURCE_START_LEVEL = 4;
+    public static final int INDUSTRIAL_RESOURCE_START_LEVEL = 6;
+    public static final int LUXURY_RESOURCE_START_LEVEL = 8;
+    public static final int ASSIGNED_LUXURY_RESOURCE_COUNT = 2;
     public static final int DEF_CYCLE_LENGTH_DAYS = 16;
     public static final float DEF_MARKUP = 1f;
     public static final int STARTING_VILLAGE_LEVEL = 2;
@@ -45,7 +52,7 @@ public class VillageEconConfig {
     @Comment("devMode==true enables extra logging and debug commands for testing village economies")
     public boolean devMode = false;
 
-    @Comment("File path to the .json file where the economy is configured: resources (staples, basics, luxuries), village personality modifiers and cycle modifiers")
+    @Comment("File path to the .json file where the economy is configured: resources (staples, basics, industrials, luxuries), village personality modifiers and cycle modifiers")
     public String villageEconomyConfig = DEF_VILLAGE_ECONOMY_CONFIG_PATH;
 
     @Comment("File path to the .json file where village specialists are configured: each villager profession and the resource stages it adds to its village")
@@ -76,23 +83,13 @@ public class VillageEconConfig {
         @Comment("Default globalInterestRate: 1.1. Base daily interest rate applied to each village's reserve currency, before personality modifiers")
         public float globalInterestRate = DEF_GLOBAL_INTEREST_RATE;
 
-        @Comment("Default basicResourceStartLevel: 4. Village level at which villages begin producing basic resources")
-        public int basicResourceStartLevel = DEF_BASIC_RESOURCE_START_LEVEL;
 
-        @Comment("Default luxuryResourceStartLevel: 6. Village level at which villages begin producing their assigned luxury resources")
-        public int luxuryResourceStartLevel = DEF_LUXURY_RESOURCE_START_LEVEL;
-
-        @Comment("Default assignedLuxuryResourceCount: 2. Number of luxury resources assigned to each village from the weighted luxury pool")
-        public int assignedLuxuryResourceCount = DEF_ASSIGNED_LUXURY_RESOURCE_COUNT;
+        @Comment("Default markup: 1. Markup rate applied when a village sells goods to a player, before personality modifiers")
+        public float markup = DEF_MARKUP;
 
         @Comment("Default cycleLengthDays: 16. Number of in-game days per economic cycle. Interest accrues daily; quotas, rewards and cycle modifiers are evaluated at each cycle end")
         public int cycleLengthDays = DEF_CYCLE_LENGTH_DAYS;
 
-        @Comment("Default specialistScanRadiusChunks: 5. Chunk radius around a village origin swept daily for specialist villagers. The sweep only runs when every chunk in range has its entities loaded")
-        public int specialistScanRadiusChunks = DEF_SPECIALIST_SCAN_RADIUS_CHUNKS;
-
-        @Comment("Default markup: 1. Markup rate applied when a village sells goods to a player, before personality modifiers")
-        public float markup = DEF_MARKUP;
 
         @Comment("Default startingReserveCurrency: 100. Reserve currency granted to a village the moment its mayor is created, awarded in full at village level index 2 (village level 3). The amount is multiplied by growthFactor once for each level index above 2 and divided by growthFactor once for each level index below")
         public float startingReserveCurrency = DEF_STARTING_RESERVE_CURRENCY;

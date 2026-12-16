@@ -8,6 +8,7 @@ import com.holybuckets.foundation.modelInterface.IMangedChunkData;
 import com.holybuckets.foundation.structure.StructureInfo;
 import com.holybuckets.villageecon.LoggerProject;
 import com.holybuckets.villageecon.config.ModConfig;
+import com.holybuckets.villageecon.config.VillageEconConfig;
 import com.holybuckets.villageecon.config.model.EconomyResource;
 import com.holybuckets.villageecon.config.model.EconomyResource.ResourceType;
 import com.holybuckets.villageecon.config.model.VillagePersonality;
@@ -63,13 +64,13 @@ public class VillageEconomyChunk implements IMangedChunkData {
     private ChunkPos pos;
     private ResourceLocation structureLoc;      //structure this village was created from
     private BlockPos origin;                    //origin of the village structure
+    private List<String> luxuryResourceIds;
 
     //Immutable village data - survives mayor death
     private UUID mayorId;                       //UUID of the Mayor Villager entity
     private int villageLevel;
     private String personalityModifierId;       //persisted state id
     private String biomeModifierId;             //persisted state id
-    private List<String> luxuryResourceIds;     //luxuries assigned to this village, permanent
 
     //Hydrated state - both instances of the same modifier class
     private VillagePersonality personalityModifier;
@@ -123,6 +124,8 @@ public class VillageEconomyChunk implements IMangedChunkData {
 
     public String getName() { return getId(); }
 
+    public List<String> getLuxuryResourceIds() { return luxuryResourceIds; }
+
     public ChunkPos getChunkPos() { return pos; }
 
     public ServerLevel getLevel() { return level; }
@@ -139,7 +142,6 @@ public class VillageEconomyChunk implements IMangedChunkData {
 
     public VillagePersonality getBiomeModifier() { return biomeModifier; }
 
-    public List<String> getLuxuryResourceIds() { return luxuryResourceIds; }
 
     /** Chunk radius in which this village can reach sellers on the market; grows with village level **/
     public int getBuyRadius() {
@@ -157,13 +159,16 @@ public class VillageEconomyChunk implements IMangedChunkData {
     {
         List<EconomyResource> active = new ArrayList<>(MOD_CONFIG.getResources(ResourceType.STAPLE));
 
-        if (villageLevel >= ModConfig.getDefaults().basicResourceStartLevel)
+        if (villageLevel >= VillageEconConfig.BASIC_RESOURCE_START_LEVEL)
             active.addAll(MOD_CONFIG.getResources(ResourceType.BASIC));
 
-        if (villageLevel >= ModConfig.getDefaults().luxuryResourceStartLevel) {
+        if (villageLevel >= VillageEconConfig.INDUSTRIAL_RESOURCE_START_LEVEL)
+            active.addAll(MOD_CONFIG.getResources(ResourceType.INDUSTRIAL));
+
+        if (villageLevel >= VillageEconConfig.LUXURY_RESOURCE_START_LEVEL) {
             for (String luxuryId : luxuryResourceIds) {
                 EconomyResource luxury = MOD_CONFIG.getResource(luxuryId);
-                if (luxury != null) active.add(luxury);
+                if (luxury != null && luxury.getType() == ResourceType.LUXURY) active.add(luxury);
             }
         }
         return active;
@@ -211,7 +216,7 @@ public class VillageEconomyChunk implements IMangedChunkData {
     private void determineLuxuryResources()
     {
         List<EconomyResource> pool = new ArrayList<>(MOD_CONFIG.getLuxuriesForBiome(getBiome()));
-        int count = Math.min(ModConfig.getDefaults().assignedLuxuryResourceCount, pool.size());
+        int count = Math.min(VillageEconConfig.ASSIGNED_LUXURY_RESOURCE_COUNT, pool.size());
 
         for (int i = 0; i < count; i++)
         {
@@ -228,6 +233,7 @@ public class VillageEconomyChunk implements IMangedChunkData {
             }
         }
     }
+
 
 
     public Mayor createMayor()
@@ -367,5 +373,6 @@ public class VillageEconomyChunk implements IMangedChunkData {
             for (String luxuryId : luxuries.split(","))
                 luxuryResourceIds.add(luxuryId.trim());
         }
+
     }
 }

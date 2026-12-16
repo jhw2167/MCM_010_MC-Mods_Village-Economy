@@ -283,11 +283,10 @@ public class ModConfig {
             "Village specialist config loaded: " + specialistConfig.getSpecialists().size() + " specialist(s)");
     }
 
-    /** Ensure the luxury pool can satisfy the assigned luxury count **/
     private void validateLuxuryPool()
     {
         int poolSize = economyConfig.getResources(ResourceType.LUXURY).size();
-        int assigned = getDefaults().assignedLuxuryResourceCount;
+        int assigned = VillageEconConfig.ASSIGNED_LUXURY_RESOURCE_COUNT;
         if (assigned > poolSize) {
             LoggerProject.logWarning("011005",
                 "assignedLuxuryResourceCount (" + assigned + ") exceeds the luxury pool size ("

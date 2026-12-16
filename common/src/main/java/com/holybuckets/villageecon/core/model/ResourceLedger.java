@@ -135,4 +135,13 @@ public class ResourceLedger {
             resources.put(key, resourcesTag.getInt(key));
         this.currency = tag.getFloat("currency");
     }
+
+    /**
+     * Take half of all resources
+     */
+    public void levelUp() {
+        for(String id : resources.keySet()) {
+            resources.put(id, resources.get(id) / 2);
+        }
+    }
 }

@@ -22,7 +22,7 @@ public class EconomyResource {
 
     public static final String CLASS_ID = "007";
 
-    public enum ResourceType { CURRENCY, STAPLE, BASIC, LUXURY }
+    public enum ResourceType { CURRENCY, STAPLE, BASIC, INDUSTRIAL, LUXURY }
 
     private final ResourceType type;
     private final String itemIdRaw;
@@ -96,8 +96,9 @@ public class EconomyResource {
     public static int startLevel(ResourceType type) {
         if (type == null) return VillageEconConfig.STAPLE_RESOURCE_START_LEVEL;
         return switch (type) {
-            case BASIC -> ModConfig.getDefaults().basicResourceStartLevel;
-            case LUXURY -> ModConfig.getDefaults().luxuryResourceStartLevel;
+            case BASIC -> VillageEconConfig.BASIC_RESOURCE_START_LEVEL;
+            case INDUSTRIAL -> VillageEconConfig.INDUSTRIAL_RESOURCE_START_LEVEL;
+            case LUXURY -> VillageEconConfig.LUXURY_RESOURCE_START_LEVEL;
             default -> VillageEconConfig.STAPLE_RESOURCE_START_LEVEL;
         };
     }
@@ -119,6 +120,7 @@ public class EconomyResource {
     }
 
     public int consumptionAt(int level) {
+        if (type == ResourceType.LUXURY) return 0;
         return Math.round(productionAt(level) * consumptionFraction);
     }
 

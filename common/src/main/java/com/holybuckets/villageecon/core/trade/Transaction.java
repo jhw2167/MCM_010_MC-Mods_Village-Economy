@@ -1,6 +1,7 @@
 package com.holybuckets.villageecon.core.trade;
 
 import com.google.gson.JsonObject;
+import com.holybuckets.villageecon.core.model.ActiveSpecialist;
 import com.holybuckets.villageecon.core.model.Mayor;
 import com.holybuckets.villageecon.core.model.ResourceLedger;
 
@@ -80,6 +81,13 @@ public class Transaction {
         if (mayor == null) return null;
         long time = (mayor.getLevel() != null) ? mayor.getLevel().getGameTime() : 0L;
         return new Transaction(mayor.getVillageChunkId(), resourceId, quantity, currency, time);
+    }
+
+
+    public static Transaction investment(Mayor mayor, ActiveSpecialist specialist, float cost) {
+        if (mayor == null || specialist == null) return null;
+        long time = (mayor.getLevel() != null) ? mayor.getLevel().getGameTime() : 0L;
+        return new Transaction(mayor.getVillageChunkId(), specialist.getProfession().toString(), 0, -cost, time);
     }
 
 

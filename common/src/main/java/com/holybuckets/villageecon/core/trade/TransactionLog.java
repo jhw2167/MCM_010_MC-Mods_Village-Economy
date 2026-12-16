@@ -7,6 +7,7 @@ import com.holybuckets.foundation.datastore.WorldSaveData;
 import com.holybuckets.villageecon.Constants;
 import com.holybuckets.villageecon.LoggerProject;
 import com.holybuckets.villageecon.core.VillageManager;
+import com.holybuckets.villageecon.core.model.ActiveSpecialist;
 import com.holybuckets.villageecon.core.model.Mayor;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.LevelAccessor;
@@ -81,6 +82,14 @@ public class TransactionLog {
         TransactionLog log = get(mayor.getLevel());
         if (log == null) return;
         log.record(Transaction.playerTrade(mayor, resourceId, quantity, currency));
+    }
+
+
+    public static void recordInvestment(Mayor mayor, ActiveSpecialist specialist, float cost) {
+        if (mayor == null) return;
+        TransactionLog log = get(mayor.getLevel());
+        if (log == null) return;
+        log.record(Transaction.investment(mayor, specialist, cost));
     }
 
 

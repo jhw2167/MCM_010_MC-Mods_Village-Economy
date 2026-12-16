@@ -20,6 +20,7 @@ public class VillageEconomyJsonConfig implements IStringSerializable {
 
     private final Map<String, EconomyResource> staples = new LinkedHashMap<>();
     private final Map<String, EconomyResource> basics = new LinkedHashMap<>();
+    private final Map<String, EconomyResource> industrials = new LinkedHashMap<>();
     private final Map<String, EconomyResource> luxuries = new LinkedHashMap<>();
     private final Map<String, VillagePersonality> personalityModifiers = new LinkedHashMap<>();
     private final Map<String, CycleModifier> cycleModifiers = new LinkedHashMap<>();
@@ -41,6 +42,7 @@ public class VillageEconomyJsonConfig implements IStringSerializable {
             case CURRENCY ->  Collections.EMPTY_LIST;
             case STAPLE -> Collections.unmodifiableCollection(staples.values());
             case BASIC -> Collections.unmodifiableCollection(basics.values());
+            case INDUSTRIAL -> Collections.unmodifiableCollection(industrials.values());
             case LUXURY -> Collections.unmodifiableCollection(luxuries.values());
         };
     }
@@ -50,6 +52,7 @@ public class VillageEconomyJsonConfig implements IStringSerializable {
         List<EconomyResource> all = new ArrayList<>();
         all.addAll(staples.values());
         all.addAll(basics.values());
+        all.addAll(industrials.values());
         all.addAll(luxuries.values());
         return all;
     }
@@ -58,6 +61,7 @@ public class VillageEconomyJsonConfig implements IStringSerializable {
     public EconomyResource getResource(String resourceId) {
         if (staples.containsKey(resourceId)) return staples.get(resourceId);
         if (basics.containsKey(resourceId)) return basics.get(resourceId);
+        if (industrials.containsKey(resourceId)) return industrials.get(resourceId);
         return luxuries.get(resourceId);
     }
 
@@ -87,6 +91,7 @@ public class VillageEconomyJsonConfig implements IStringSerializable {
     public void removeResource(String resourceId) {
         staples.remove(resourceId);
         basics.remove(resourceId);
+        industrials.remove(resourceId);
         luxuries.remove(resourceId);
     }
 
@@ -101,6 +106,7 @@ public class VillageEconomyJsonConfig implements IStringSerializable {
         JsonObject resources = new JsonObject();
         resources.add("staples", serializeResourcePool(staples));
         resources.add("basics", serializeResourcePool(basics));
+        resources.add("industrials", serializeResourcePool(industrials));
         resources.add("luxuries", serializeResourcePool(luxuries));
         root.add("resources", resources);
 
@@ -152,6 +158,7 @@ public class VillageEconomyJsonConfig implements IStringSerializable {
 
         parseResourcePool(resources, "staples", ResourceType.STAPLE, staples);
         parseResourcePool(resources, "basics", ResourceType.BASIC, basics);
+        parseResourcePool(resources, "industrials", ResourceType.INDUSTRIAL, industrials);
         parseResourcePool(resources, "luxuries", ResourceType.LUXURY, luxuries);
     }
 
@@ -257,28 +264,31 @@ public class VillageEconomyJsonConfig implements IStringSerializable {
             8, 1.2f, 0.5f);
         MEAT.setUseTagsRaw("#hbs_village_econ:raw_meat");
 
+
+
         config.basics.put(IRON.getResourceId(), IRON);
         config.basics.put(MOB_PARTS.getResourceId(), MOB_PARTS);
         config.basics.put(BOOK.getResourceId(), BOOK);
         config.basics.put(MEAT.getResourceId(), MEAT);
 
-        //Luxuries - only produced at luxuryResourceStartLevel and up, assigned per village by weight
-        EconomyResource GOLD = new EconomyResource(ResourceType.LUXURY, "gold_ingot",
+        EconomyResource GOLD = new EconomyResource(ResourceType.INDUSTRIAL, "gold_ingot",
             8, 1.1f, 0.5f);
-        GOLD.setWeight(20);
-        GOLD.getBiomeWhiteList().add(HBUtil.LevelUtil.toBiomeResourceLocation("desert"));
-        GOLD.getBiomeWhiteList().add(HBUtil.LevelUtil.toBiomeResourceLocation("badlands"));
 
-        EconomyResource CAKE = new EconomyResource(ResourceType.LUXURY, "cake",
-            4, 1.15f, 0.5f);
-        CAKE.setWeight(10);
-        CAKE.getBiomeBlackList().add(HBUtil.LevelUtil.toBiomeResourceLocation("desert"));
-        CAKE.getBiomeBlackList().add(HBUtil.LevelUtil.toBiomeResourceLocation("badlands"));
-        CAKE.getBiomeBlackList().add(HBUtil.LevelUtil.toBiomeResourceLocation("snowy_plains"));
-        CAKE.getBiomeBlackList().add(HBUtil.LevelUtil.toBiomeResourceLocation("taiga"));
+        EconomyResource RARE_MOB_PARTS = new EconomyResource(ResourceType.INDUSTRIAL, "hbs_village_econ:rare_mob_parts",
+            8, 1.2f, 0.5f);
 
-        config.luxuries.put(GOLD.getResourceId(), GOLD);
-        config.luxuries.put(CAKE.getResourceId(), CAKE);
+        config.industrials.put(GOLD.getResourceId(), GOLD);
+        config.industrials.put(RARE_MOB_PARTS.getResourceId(), RARE_MOB_PARTS);
+
+        //Luxuries - only produced at luxuryResourceStartLevel and up, assigned per village by weight
+        EconomyResource CAKE = new EconomyResource(ResourceType.LUXURY, "cake", 4, 1.15f, 0f);
+        EconomyResource REDSTONE = new EconomyResource(ResourceType.LUXURY, "redstone", 8, 1.15f, 0f);
+        EconomyResource LAPIS = new EconomyResource(ResourceType.LUXURY, "lapis_lazuli", 8, 1.15f, 0f);
+        EconomyResource GLOWSTONE = new EconomyResource(ResourceType.LUXURY, "glowstone_dust", 8, 1.15f, 0f);
+        EconomyResource AMETHYST = new EconomyResource(ResourceType.LUXURY, "amethyst_shard", 4, 1.15f, 0f);
+
+        for (EconomyResource luxury : List.of(CAKE, REDSTONE, LAPIS, GLOWSTONE, AMETHYST))
+            config.luxuries.put(luxury.getResourceId(), luxury);
 
         addPersonalities(config);
 

@@ -13,17 +13,19 @@ import com.holybuckets.villageecon.config.model.EconomyResource.ResourceType;
 import com.holybuckets.villageecon.config.model.ResourceStage;
 import com.holybuckets.villageecon.config.model.VillagePersonality;
 import com.holybuckets.villageecon.core.EconomyMath;
+import com.holybuckets.villageecon.core.InvestmentEngine;
 import com.holybuckets.villageecon.core.MarketState;
 import com.holybuckets.villageecon.core.TradeEngine;
 import com.holybuckets.villageecon.core.VillageManager;
 import com.holybuckets.villageecon.core.VillageSpecialists;
 import com.holybuckets.villageecon.core.trade.Bazaar;
 import com.holybuckets.villageecon.core.trade.Post;
+import com.holybuckets.villageecon.core.trade.TransactionLog;
 import com.holybuckets.villageecon.entity.MayorEntity;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.minecraft.world.item.Item;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.world.entity.Entity;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
@@ -58,6 +60,7 @@ public class Mayor {
     private String personalityId;
     private String biomeId;
     private List<String> luxuryResourceIds = new ArrayList<>();
+    private boolean newCycle;
     private static ModConfig modConfig;
 
     private VillagePersonality personalityModifier = VillageEconomyChunk.NEUTRAL;
@@ -68,7 +71,8 @@ public class Mayor {
     private final ResourceLedger theoLedger = new ResourceLedger();
     private CycleModifier currentCycleModifier;
     private final Map<EconomyResource, Float> demand = new LinkedHashMap<>();
-    private final Map<UUID, Specialist> specialists = new HashMap<>();
+    private final Map<UUID, ActiveSpecialist> specialists = new HashMap<>();
+    private final Queue<ActiveSpecialist> pendingSpecialists = new ArrayDeque<>();
     private final Set<EconomyResource> tradedResources = new HashSet<>();
     private final BiasModifier biasModifier = new BiasModifier();
     private transient int interactingPlayers = 0;
@@ -242,13 +246,16 @@ public class Mayor {
         ModConfig c = ModConfig.getInstance();
         List<EconomyResource> active = new ArrayList<>(c.getResources(ResourceType.STAPLE));
 
-        if (villageLevel >= ModConfig.getDefaults().basicResourceStartLevel)
+        if (villageLevel >= VillageEconConfig.BASIC_RESOURCE_START_LEVEL)
             active.addAll(c.getResources(ResourceType.BASIC));
 
-        if (villageLevel >= ModConfig.getDefaults().luxuryResourceStartLevel) {
+        if (villageLevel >= VillageEconConfig.INDUSTRIAL_RESOURCE_START_LEVEL)
+            active.addAll(c.getResources(ResourceType.INDUSTRIAL));
+
+        if (villageLevel >= VillageEconConfig.LUXURY_RESOURCE_START_LEVEL) {
             for (String luxuryId : luxuryResourceIds) {
                 EconomyResource luxury = c.getResource(luxuryId);
-                if (luxury != null) active.add(luxury);
+                if (luxury != null && luxury.getType() == ResourceType.LUXURY) active.add(luxury);
             }
         }
         return active;
@@ -272,43 +279,74 @@ public class Mayor {
         return Math.max(0f, Math.min(2f, stage.getModifier()));
     }
 
-    public ResourceStage production(EconomyResource resource) {
+    public ResourceStage production(EconomyResource resource, Collection<ActiveSpecialist> activeSpecialists) {
         return personalityModifier.getProductionStage(resource)
             .add(biomeModifier.getProductionStage(resource))
             .add(cycleModifier().getProductionStage(resource))
-            .add(VillageSpecialists.calculateBonus(resource, getSpecialistTypes()));
+            .add(VillageSpecialists.calculateBonus(resource, activeSpecialists));
     }
 
     public int productionPerCycle(EconomyResource resource) {
-        return Math.round(resource.productionAt(villageLevel) * production(resource).getModifier());
+        return productionPerCycle(resource, getSpecialists().values());
+    }
+
+    public int productionPerCycle(EconomyResource resource, Collection<ActiveSpecialist> activeSpecialists) {
+        return Math.round(resource.productionAt(villageLevel) * production(resource, activeSpecialists).getModifier());
     }
 
     public float interestRate() {
         return personalityModifier.getInterestModifier();
     }
 
+    public float investmentRate() {
+        float rate = interestRate();
+        return (rate > 0f) ? rate : 1f;
+    }
+
     public float playerPrice(EconomyResource resource) {
         return MarketState.marketRate(resource) * personalityModifier.getMarkup();
     }
 
-
-    public Map<UUID, Specialist> getSpecialists() {
-        return Collections.unmodifiableMap(specialists);
+    public Map<UUID, ActiveSpecialist> getSpecialists() {
+        return specialists;
     }
 
-    public Set<Specialist> getSpecialistTypes() {
-        return new HashSet<>(specialists.values());
-    }
+    public void syncSpecialists(Map<UUID, ActiveSpecialist> discovered)
+    {
+        for (Map.Entry<UUID, ActiveSpecialist> entry : discovered.entrySet())
+        {
+            ActiveSpecialist found = entry.getValue();
+            ActiveSpecialist known = specialists.get(entry.getKey());
+            if (known != null && known.getProfession().equals(found.getProfession()))
+                found.setTier(Math.max(found.getTier(), known.getTier()));
 
-    public void clearSpecialists() {
+        }
         specialists.clear();
+        specialists.putAll(discovered);
+        for (ActiveSpecialist pending : pendingSpecialists)
+            specialists.put(pendingKey(pending), pending);
     }
 
-    public boolean addSpecialist(Entity entity) {
-        Specialist specialist = Specialist.of(entity);
-        if (specialist == null) return false;
-        specialists.put(entity.getUUID(), specialist);
-        return true;
+    public Queue<ActiveSpecialist> getPendingSpecialists() {
+        return pendingSpecialists;
+    }
+
+    public void enqueueSpecialist(ActiveSpecialist specialist)
+    {
+        if (specialist == null) return;
+        pendingSpecialists.add(specialist);
+        specialists.put(pendingKey(specialist), specialist);
+    }
+
+    public void completePendingSpecialist()
+    {
+        ActiveSpecialist placed = pendingSpecialists.poll();
+        if (placed != null) specialists.remove(pendingKey(placed));
+    }
+
+    private UUID pendingKey(ActiveSpecialist specialist) {
+        String key = "pending:" + villageChunkId + ":" + specialist.getProfession();
+        return UUID.nameUUIDFromBytes(key.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
 
@@ -419,19 +457,21 @@ public class Mayor {
         return (float) Math.max(0d, rolled);
     }
 
-    //Village receives pro-rated portion of cyclic resource amounts each day
+    //Village receives all resource production on first day of new cycle. Interest is pro-rated daily
     public void dailyProcess()
     {
-        for (EconomyResource resource : getActiveResources()) {
-            int produced = productionPerCycle(resource);
-            int proRated = Math.round(produced / (float) ModConfig.getDefaults().cycleLengthDays);
-            theoLedger.add(resource, proRated);
-            staticLedger.add(resource, proRated);
+        if(newCycle) {
+            for (EconomyResource resource : getActiveResources()) {
+                int produced = productionPerCycle(resource);
+                theoLedger.add(resource, produced);
+                staticLedger.add(resource, produced);
+            }
+            newCycle = false;
         }
 
-        int cycleLength = Math.max(1, ModConfig.getDefaults().cycleLengthDays);
+        /*int cycleLength = Math.max(1, ModConfig.getDefaults().cycleLengthDays);
         float dailyRate = (interestRate()-1)*theoLedger.getCurrency() / cycleLength;
-        theoLedger.addCurrency(dailyRate);
+        theoLedger.addCurrency(dailyRate);*/
         //serialize
         syncLedgers(entity);
 
@@ -475,21 +515,29 @@ public class Mayor {
         staticLedger.setCurrency(theoLedger.getCurrency());
 
         //2. Grant quota rewards: floored quota fractions only
+        final boolean VILLAGE_MAXED = villageLevel==VillageEconConfig.MAX_VILLAGE_LEVEL;
         boolean metQ = true;
         int quotasFailed=0; //counts any resources at 0 or lower
         for (EconomyResource resource : getActiveResources())
         {
+            if(VILLAGE_MAXED) continue;
+            if(resource.productionAt(villageLevel)<=0) continue;
+            if(resource.getType() == ResourceType.LUXURY) continue;
             float q = EconomyMath.quotaFraction(villageLevel, staticLedger.get(resource), resource);
-            if (q < 1f) { metQ = false; quotasFailed++; }
-            if(q<=0f) quotasFailed++;
+            if (q < 1f) { metQ = false; }
+            if( resource.consumptionAt(villageLevel)>=0 && q<=0f) quotasFailed++;
         }
 
         //3. Grant growth reward or penalty
         float reward = EconomyMath.growthRewardPerResource();
-        if(metQ) {
+        if(VILLAGE_MAXED) {
+            //skip
+        }
+        else if(metQ) {
             staticLedger.addCurrency(EconomyMath.drawFromPool(reward * tradedResources.size()));
-        } else if(quotasFailed>0) {
-            float penalty = -reward*quotasFailed;
+        } else if(quotasFailed>0)
+        {
+            float penalty = reward*quotasFailed;
             if(penalty > staticLedger.getCurrency())
             {
                 if(villageLevel > 1) {
@@ -510,34 +558,38 @@ public class Mayor {
         }
 
         //4. Process level ups
-        if (metQ && villageLevel < VillageEconConfig.MAX_VILLAGE_LEVEL)
+        if(VILLAGE_MAXED) {
+            //skip
+        }
+        else if (metQ)
         {
-            for (EconomyResource resource : getActiveResources()){
-                float q = EconomyMath.quotaFraction(villageLevel, staticLedger.get(resource), resource);
-                staticLedger.remove(resource, (int) q);
-            }
-
-
+            staticLedger.levelUp();
             villageLevel++;
             VillageEconomyChunk village = getVillage();
             if (village != null) village.setVillageLevel(villageLevel);
             LoggerProject.logInfo(CLASS_ID + "001", "Village " + villageChunkId + " leveled up to " + villageLevel);
+            hydrateTradedResources();
             EconomyMath.snapshotGrowthPool();
         }
 
+        //5. Draw the cycle modifier for the next cycle
+        this.currentCycleModifier = pickCycleModifier();
+    }
 
+    public void completeCycle()
+    {
         //4. Rectify the theoLedger to the (post-trade) static ledger for the new cycle
         theoLedger.clear();
         theoLedger.deserializeNBT(staticLedger.serializeNBT());
 
-        //5. Draw the cycle modifier for the next cycle
-        this.currentCycleModifier = pickCycleModifier();
 
         //6. Refresh the snapshot source so the daily push captures this cycle's changes
         cachedNbt = serializeNBT();
 
         LoggerProject.logInfo("015005", getName() + printLedger(staticLedger));
         LoggerProject.logInfo("015006", getName() + printLedger(theoLedger));
+
+        newCycle=true;
     }
 
     private void hydrateTradedResources() {
@@ -572,8 +624,157 @@ public class Mayor {
         return cycleModifier();
     }
 
-    private void assessInvestments() {
-        
+
+
+    private float tradeSurplus(EconomyResource resource)
+    {
+        int supply = staticLedger.get(resource);
+        float q = EconomyMath.quotaFraction(villageLevel, supply, resource);
+        float b = favoribility(resource);
+        int overSupply = Math.max(0, supply - EconomyMath.quota(villageLevel, resource));
+        float buy = EconomyMath.margDemBuy(villageLevel, 1, interestRate(), q, b, resource, overSupply);
+        float sell = EconomyMath.margDemSale(villageLevel, 1, interestRate(), q, b, resource, overSupply);
+        return Math.max(0f, Math.max(buy, sell));
+    }
+
+
+    //** INVESTMENTS *//
+
+    /**
+     * Calculate bid price this village is villing to pay to invest in a specialist of the specified type
+     *
+     * We compare potential profit from investing in this specialist against the current production matrix
+     * @param specialist
+     * @return
+     */
+    @Nullable
+    public InvestmentBid makeInvestmentBid(Specialist specialist)
+    {
+        if (specialist == null || DUMMY_ID.equals(villageChunkId)) return null;
+
+        ActiveSpecialist existing = VillageSpecialists.byProfession(specialists.values()).get(specialist.getProfession());
+        int fromTier = (existing==null) ? ActiveSpecialist.MIN_TIER : existing.getTier();
+        List<ActiveSpecialist> current = new ArrayList<>(specialists.values());
+        List<EconomyResource> resources = getActiveResources();
+
+        int tier = fromTier + 1;
+        {
+            ActiveSpecialist candidate = new ActiveSpecialist(specialist, tier);
+            List<ActiveSpecialist> trial = new ArrayList<>(current);
+            trial.remove(existing);
+            trial.add(candidate);
+
+            float marketValue = 0f;
+            float subjectiveValue = 0f;
+
+            //caculate bonus production and economy gain from investing in this specialist
+            for (EconomyResource resource : resources)
+            {
+                int bonus = productionPerCycle(resource, trial) - productionPerCycle(resource, current);
+                if (bonus == 0) continue;
+                float rate = MarketState.marketRate(resource);
+                marketValue += bonus * rate;
+                subjectiveValue += bonus * (rate + tradeSurplus(resource));
+            }
+            if (marketValue >= 0f)
+                return createBid(candidate, existing, marketValue, subjectiveValue);
+        }
+        return null;
+    }
+
+    /**
+     * Returns true if this village accepts the cost of this bid for a new specialist
+     * - tests if they can afford the bid
+     * - tests if the payoff from the bid yields enough to justify the cost
+     *
+     * @param bid
+     * @return
+     */
+    public boolean acceptInvestment(InvestmentBid bid)
+    {
+        float cost = bid.cost();
+        if (cost > staticLedger.getCurrency()) return false;
+
+        staticLedger.addCurrency(-cost);
+        applyInvestment(bid.candidate());
+        TransactionLog.recordInvestment(this, bid.candidate(), cost);
+        LoggerProject.logInfo(CLASS_ID + "004", String.format("Village %s invested %.2f in %s at %d half cycles",
+            villageChunkId, cost, bid.candidate(), bid.halfCycles()));
+
+
+        return true;
+    }
+
+    /**
+     * Creates the bid this village makes to invest in a specialist
+     *
+     *
+     *
+     * @param candidate
+     * @param existing
+     * @param marketValue
+     * @param subjectiveValue
+     * @return
+     */
+    @Nullable
+    private InvestmentBid createBid(ActiveSpecialist candidate, @Nullable ActiveSpecialist existing,
+        float marketValue, float subjectiveValue)
+    {
+        if (marketValue <= 0f || subjectiveValue <= 0f) return null;
+
+        float interest = Math.max(1f, investmentRate());
+        float stockpileTarget = 0f;
+        for (EconomyResource resource : getActiveResources())
+            stockpileTarget += productionPerCycle(resource) * MarketState.marketRate(resource);
+        int stockpileMultiples = (stockpileTarget > 0f) ? (int) (staticLedger.getCurrency() / stockpileTarget) : 0;
+        interest = Math.max(1f, interest - stockpileMultiples * VillageEconConfig.INVESTMENT_STOCKPILE_INTEREST_DISCOUNT);
+        float requiredReturn = VillageEconConfig.INVESTMENT_BASE_RETURN + (interest - 1f);
+        float maxPaybackCycles = 1f / requiredReturn;
+
+        float fee = feeAppliedToUndiscoveredResourceBonuses(candidate, existing);
+        float worthPaying = maxPaybackCycles * subjectiveValue - fee;
+        float ableToPay = staticLedger.getCurrency() - fee;
+
+        float costPerHalfCycle = marketValue / 2f;
+        int worthBid = (int) Math.floor(worthPaying / costPerHalfCycle);
+        int affordableBid = (int) Math.floor(ableToPay / costPerHalfCycle);
+        int halfCycles = Math.min(worthBid, affordableBid);
+
+        //double tierMultiplier = Math.pow(VillageEconConfig.INVESTMENT_TIER_MULTIPLIER, Math.max(0, candidate.getTier() - 1));
+        //int minimumBid = (int) Math.ceil(2 * VillageEconConfig.INVESTMENT_PAYBACK_CYCLES * tierMultiplier);
+        if (halfCycles < VillageEconConfig.INVESTMENT_MIN_BID_HALF_CYCLES) return null;
+        float cost = halfCycles * costPerHalfCycle + fee;
+        return new InvestmentBid(this, candidate, halfCycles, marketValue, subjectiveValue, cost);
+    }
+
+
+    /**
+     * A specialist may improve produciton of resources the village does not yet produce.
+     * We apply a small cost to each resource this is applicable too so villages do not get huge
+     * bonuses from investing in the correct specialist before their investment cost can be assessed accurately.
+     *
+     * @param candidate
+     * @return
+     */
+    private float feeAppliedToUndiscoveredResourceBonuses(ActiveSpecialist candidate, @Nullable ActiveSpecialist existing)
+    {
+        float fee = 0f;
+        for (EconomyResource resource : candidate.getSpecialist().getStages().keySet())
+        {
+            if (resource.productionAt(villageLevel) > 0) continue;
+            if (resource.getType() == ResourceType.LUXURY && !luxuryResourceIds.contains(resource.getResourceId())) continue;
+            int before = (existing == null) ? 0 : existing.getStage(resource).getStage();
+            if (candidate.getStage(resource).getStage() <= before) continue;
+            fee += EconomyMath.growthRewardPerResource();
+        }
+        return fee;
+    }
+
+    private void applyInvestment(ActiveSpecialist investment)
+    {
+        ActiveSpecialist target = VillageSpecialists.byProfession(specialists.values()).get(investment.getProfession());
+        if (target == null) enqueueSpecialist(investment);
+        else target.setTier(investment.getTier());
     }
 
 
@@ -603,7 +804,13 @@ public class Mayor {
         tag.putString("currentCycleModifier", cycleModifier().getId());
 
         CompoundTag specialistTag = new CompoundTag();
-        specialists.forEach((uuid, specialist) -> specialistTag.putString(uuid.toString(), specialist.getProfession().toString()));
+        specialists.forEach((uuid, specialist) -> {
+            if (pendingSpecialists.contains(specialist)) return;
+            CompoundTag entry = new CompoundTag();
+            entry.putString("profession", specialist.getProfession().toString());
+            entry.putInt("tier", specialist.getTier());
+            specialistTag.put(uuid.toString(), entry);
+        });
         tag.put("specialists", specialistTag);
         return tag;
     }
@@ -636,14 +843,22 @@ public class Mayor {
         }
 
         specialists.clear();
+        pendingSpecialists.clear();
         VillageSpecialistConfig specialistConfig = ModConfig.getInstance().getSpecialistConfig();
+        if (specialistConfig == null) return;
+
         CompoundTag specialistTag = tag.getCompound("specialists");
-        for (String key : specialistTag.getAllKeys()) {
-            Specialist specialist = (specialistConfig != null)
-                ? specialistConfig.getSpecialist(ResourceLocation.tryParse(specialistTag.getString(key))) : null;
+        for (String key : specialistTag.getAllKeys())
+        {
+            boolean legacy = specialistTag.contains(key, Tag.TAG_STRING);
+            CompoundTag entry = legacy ? new CompoundTag() : specialistTag.getCompound(key);
+            String profession = legacy ? specialistTag.getString(key) : entry.getString("profession");
+            int tier = legacy ? ActiveSpecialist.MIN_TIER : entry.getInt("tier");
+
+            Specialist specialist = specialistConfig.getSpecialist(ResourceLocation.tryParse(profession));
             if (specialist == null) continue;
             try {
-                specialists.put(UUID.fromString(key), specialist);
+                specialists.put(UUID.fromString(key), new ActiveSpecialist(specialist, tier));
             } catch (IllegalArgumentException e) {
                 LoggerProject.logWarning(CLASS_ID + "003", "Invalid specialist uuid '" + key + "' on mayor " + villageChunkId);
             }
